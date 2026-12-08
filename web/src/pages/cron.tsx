@@ -19,6 +19,7 @@ type Row = { at: string; channel: string; kind: string; status: St; detail?: str
 type Periodic = { name: string; channel: string; schedule: string; source: string; last: string | null; status: St; detail: string };
 type Auto = { day: string; minutes: number; timeline: (Row & { what: string })[]; periodic: Periodic[] };
 type YtRun = { status: string; title?: string | null; topic?: string | null; judul?: string; error?: string | null };
+type IvePlan = { now: string; upload_at: string; items: { id: string; title: string; status: string; date: string | null; error: string | null }[] };
 type YtOverview = { schedule: { slot: string; produce?: string | null; upload: string; status: string; run: YtRun | null }[] };
 
 const BADGE: Record<St, [string, "success" | "destructive" | "warning" | "secondary" | "outline"]> = {
@@ -46,6 +47,19 @@ function ytUploads(channel: string, ov: YtOverview | undefined, now: number): Ro
   }));
 }
 
+/** Upload Intro vs Ekstro hari ini (satu video, n8n 17.00) dari jadwal pipeline-nya; hari tanpa video tidak punya baris. */
+function iveUploads(plan: IvePlan | undefined, now: number): Row[] {
+  const today = plan?.now.slice(0, 10);
+  return (plan?.items ?? [])
+    .filter((it) => it.date === today)
+    .map((it) => ({
+      at: plan!.upload_at,
+      channel: "Intro vs Ekstro",
+      kind: "Upload YouTube",
+      status: it.status === "uploaded" ? "ok" : it.status === "failed" ? "failed" : it.status === "picked" ? "running" : now >= toMin(plan!.upload_at) + LATE ? "missed" : "waiting",
+      detail: it.error || it.title,
+    }));
+}
 function whatifProductions(ov: YtOverview | undefined, now: number): Row[] {
   return (ov?.schedule ?? [])
     .filter((s) => s.produce)
@@ -65,7 +79,7 @@ function metaPosts(platform: string, ov: SosmedOverview | undefined): Row[] {
         channel: a.brand_name || a.key,
         kind: `Posting ${platform}`,
         status: POST[p?.status || slotStatus(s)] ?? "waiting",
-        detail: p?.error || p?.title || s.forecast?.title || kindLabel(s),
+        detail: p?.error || p?.title || kindLabel(s),
       };
     }),
   );
@@ -79,7 +93,7 @@ const AI: Record<string, string> = {
   "mimo:flash": "MiMo Flash",
   hermes: "Hermes",
 };
-const CHANNEL: [string, string][] = [["standup", "Gitgit Stand-up"], ["kaiara", "Kai & Kak Ara"], ["whatif", "Apa yang terjadi jika"]];
+const CHANNEL: [string, string][] = [["whatif", "Apa yang terjadi jika"]];
 const ROLE: [string, string][] = [["riset", "Riset"], ["penulis", "Penulis draf"], ["juri", "Juri"], ["cek", "Cek fakta"]];
 
 /** Siapa yang meriset, menulis draf, menjuri, dan mengecek fakta tiap channel (lib/peran_ai.py membaca berkas yang sama). */
@@ -206,7 +220,7 @@ const BANK_STATUS: Record<BankRow["status"], [string, "success" | "secondary" | 
 /** Naskah yang sudah dijuri dari riset malam: yang "siap darurat" dipakai bila semua AI gagal menulis. */
 function BankCard({ active }: { active: boolean }) {
   const q = useQuery({ queryKey: ["bank-naskah"], queryFn: () => api<{ min: number; channels: Record<string, BankRow[]> }>("/api/bank-naskah"), enabled: active });
-  const [ch, setCh] = useState("standup");
+  const [ch, setCh] = useState("whatif");
   const [onlyReady, setOnlyReady] = useState(true);
   const all = q.data?.channels[ch] ?? [];
   const rows = onlyReady ? all.filter((r) => r.status === "siap") : all;
@@ -230,7 +244,7 @@ function BankCard({ active }: { active: boolean }) {
       <CardContent className="flex flex-col gap-3">
         {q.error && <ErrorNote>{q.error.message}</ErrorNote>}
         <div className="flex flex-wrap items-center gap-2">
-          {[["standup", "Gitgit Stand-up"], ["kaiara", "Kai & Kak Ara"], ["whatif", "GIMANA JADINYA?"]].map(([k, label]) => (
+          {[["whatif", "GIMANA JADINYA?"]].map(([k, label]) => (
             <button key={k} onClick={() => setCh(k)}
               className={`rounded-full border px-3 py-1 text-xs ${ch === k ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground"}`}>
               {label} · {ready(k)} siap
@@ -275,7 +289,7 @@ export function Cron({ active }: { active: boolean }) {
   const qs = {
     auto: useQuery({ queryKey: ["automation"], queryFn: () => api<Auto>("/api/cron"), refetchInterval: poll }),
     whatif: useQuery({ queryKey: ["wi-overview"], queryFn: () => api<YtOverview>("/api/whatif/overview"), refetchInterval: poll }),
-    standup: useQuery({ queryKey: ["su-overview"], queryFn: () => api<YtOverview>("/api/standup/overview"), refetchInterval: poll }),
+    introekstro: useQuery({ queryKey: ["ive-plan"], queryFn: () => api<IvePlan>("/api/introekstro/plan"), refetchInterval: poll }),
     ig: useQuery({ queryKey: ["sosmed-overview", "instagram", ""], queryFn: () => api<SosmedOverview>("/api/sosmed/overview?platform=instagram"), refetchInterval: poll }),
   };
   const auto = qs.auto.data;
@@ -285,7 +299,7 @@ export function Cron({ active }: { active: boolean }) {
         ...auto.timeline.map((r) => ({ ...r, kind: r.what })),
         ...whatifProductions(qs.whatif.data, now),
         ...ytUploads("Apa yang terjadi jika", qs.whatif.data, now),
-        ...ytUploads("Gitgit Stand-up", qs.standup.data, now),
+        ...iveUploads(qs.introekstro.data, now),
         ...metaPosts("Instagram", qs.ig.data),
       ].sort((a, b) => a.at.localeCompare(b.at) || a.channel.localeCompare(b.channel))
     : [];

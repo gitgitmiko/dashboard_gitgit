@@ -1,9 +1,8 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Camera, Drama, Gamepad2, Clapperboard, Mic, SquarePlay } from "lucide-react";
-import { DateFilter, ErrText, ExtLink, PostBadge, PreviewLink, publicPreviewUrl, Thumb } from "@/components/automation";
+import { Camera, Gamepad2, Clapperboard, Swords, SquarePlay } from "lucide-react";
+import { DateFilter, ErrText, ExtLink, PostBadge, Thumb } from "@/components/automation";
 import { SubTabs, type SubTabDef } from "@/components/subtabs";
-import { IdeasCard } from "@/components/ideas";
 import { ErrorNote, LogView, PageSizeSelect, Pager, RefreshButton, StatCard } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,15 +11,13 @@ import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableR
 import { api, qs } from "@/lib/api";
 import { fmtShort } from "@/lib/format";
 import { Whatif } from "@/pages/whatif";
-import { Standup } from "@/pages/standup";
+import { IntroEkstro } from "@/pages/introekstro";
 
 type Slot = {
   time: string;
   kind: string;
   label?: string;
   past: boolean;
-  // Video duo yang sudah diproduksi (outbox nostalgia-reels) dan diperkirakan mengisi slot ini.
-  forecast?: { run: string; title?: string | null; created?: string | null; seconds?: number | null } | null;
   platforms: {
     platform: string;
     status: string | null;
@@ -73,11 +70,9 @@ export const slotStatus = (s: Slot) => {
 export const kindLabel = (x: { label?: string; kind: string }) => x.label || KIND[x.kind] || x.kind;
 const logTone = (l: string) => (/gagal|error|traceback/i.test(l) ? "err" : /posted|siap|diperbarui/.test(l) ? "ok" : "");
 // Tanggal produksi video outbox (mis. "2026-11-24") ditampilkan pendek, sejajar jam produksi konten.
-const fmtDay = (d?: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("id-ID", { day: "numeric", month: "short" }) : "—");
 
 // Satu kartu jadwal seperti tab YouTube; kolom Akun hanya muncul bila ada lebih dari satu akun.
 function ScheduleCard({ title, accounts }: { title: string; accounts: Account[] }) {
-  const duo = accounts.some((a) => a.schedule.some((s) => s.kind === "duo_reel"));
   const many = accounts.length > 1;
   const state = (a: Account) =>
     !a.enabled ? <Badge variant="outline">Nonaktif</Badge> : !a.connected ? <Badge variant="destructive">Belum terhubung</Badge> : <Badge variant="success">Aktif</Badge>;
@@ -89,9 +84,7 @@ function ScheduleCard({ title, accounts }: { title: string; accounts: Account[] 
           <CardTitle>Jadwal hari ini · {title}</CardTitle>
           <CardDescription className="mt-1.5">
             {accounts.map((a) => `${a.brand_name} (${a.handle || a.key}) · kategori ${a.category}`).join(" · ")} ·{" "}
-            {duo
-              ? "produksi video 5x sehari (23:30, 01:30, 03:30, 05:30, 07:30 WIB) ke outbox nostalgia-reels, diunggah n8n saat slot"
-              : "konten dibuat scraper saat slot, diunggah n8n"}
+konten dibuat scraper saat slot, diunggah n8n
           </CardDescription>
         </div>
         {!many && accounts[0] && <CardAction>{state(accounts[0])}</CardAction>}
@@ -110,13 +103,11 @@ function ScheduleCard({ title, accounts }: { title: string; accounts: Account[] 
           <TableBody>
             {!rows.length && <TableEmpty cols={many ? 5 : 4}>Tidak ada jadwal hari ini</TableEmpty>}
             {rows.map(({ a, s }) => {
-              // Konten yang sudah diproduksi (baris postingan) menampilkan judulnya; slot yang belum
-              // jalan memakai perkiraan video outbox yang bisa dipratinjau.
+              // Konten yang sudah diproduksi (baris postingan) menampilkan judulnya.
               const post = s.platforms.find((p) => p.status === "posted") || s.platforms.find((p) => p.created_at);
-              const content = post?.title || s.forecast?.title || kindLabel(s);
+              const content = post?.title || kindLabel(s);
               const link = post?.permalink || post?.image_url || null;
-              const preview = s.forecast ? publicPreviewUrl(`/preview/duo/${s.forecast.run}.mp4`) : null;
-              const produce = post?.created_at ? fmtShort(post.created_at).slice(-5).replace(".", ":") : s.forecast ? fmtDay(s.forecast.created) : s.past ? "—" : "saat slot";
+              const produce = post?.created_at ? fmtShort(post.created_at).slice(-5).replace(".", ":") : s.past ? "—" : "saat slot";
               const err = s.platforms.find((p) => p.error)?.error || (!s.platforms.some((p) => p.status) && slotStatus(s) === "missed" ? "Slot tidak dipicu oleh n8n" : null);
               return (
                 <TableRow key={`${a.key}-${s.time}-${s.kind}`}>
@@ -141,13 +132,11 @@ function ScheduleCard({ title, accounts }: { title: string; accounts: Account[] 
                     <ErrText>{err}</ErrText>
                     <div className="mt-1.5 sm:hidden">
                       <ExtLink href={link}>Tonton</ExtLink>
-                      <PreviewLink href={preview} />
                     </div>
                   </TableCell>
                   <TableCell className="hidden max-w-80 align-top sm:table-cell">
                     <ExtLink href={link}>{post?.permalink ? "Tonton" : "Lihat"}</ExtLink>
                     <p className="truncate text-xs text-muted-foreground">{content === kindLabel(s) ? content : `${kindLabel(s)} · ${content}`}</p>
-                    <PreviewLink href={preview} />
                   </TableCell>
                 </TableRow>
               );
@@ -211,7 +200,6 @@ function MetaPosts({ platform, account: fixedAccount, title, active }: { platfor
 
       {!d && !ov.error && <div className="h-60 animate-pulse rounded-xl border bg-card" />}
       {d && <ScheduleCard title={title} accounts={d.accounts} />}
-      {fixedAccount === "kaiara" && <IdeasCard channel="kaiara" active={active} />}
 
       <Card className="gap-3 pb-3">
         <CardHeader>
@@ -323,10 +311,9 @@ function MetaPosts({ platform, account: fixedAccount, title, active }: { platfor
   );
 }
 
-// Tab Instagram dibagi per konten: dua akun fokus punya jadwal dan gaya posting sendiri.
-const INSTAGRAMS: SubTabDef<"game" | "kaiara">[] = [
+// Tab Instagram dibagi per konten (sekarang hanya Info Game; Kai & Kak Ara dihentikan 2026-12-08).
+const INSTAGRAMS: SubTabDef<"game">[] = [
   { id: "game", label: "Info Game", icon: Gamepad2, Page: ({ active }) => <MetaPosts platform="instagram" account="game" title="Info Game" active={active} /> },
-  { id: "kaiara", label: "Kai & Kak Ara", icon: Drama, Page: ({ active }) => <MetaPosts platform="instagram" account="kaiara" title="Kai & Kak Ara" active={active} /> },
 ];
 
 function Instagram({ active }: { active: boolean }) {
@@ -334,9 +321,9 @@ function Instagram({ active }: { active: boolean }) {
 }
 
 // Isi tab YouTube: tiap channel/pipeline punya pemantauannya sendiri (jadwal, riwayat video, log service).
-const YOUTUBES: SubTabDef<"whatif" | "standup">[] = [
+const YOUTUBES: SubTabDef<"whatif" | "introekstro">[] = [
   { id: "whatif", label: "Apa yang terjadi jika", icon: Clapperboard, Page: Whatif },
-  { id: "standup", label: "Gitgit Stand-up", icon: Mic, Page: Standup },
+  { id: "introekstro", label: "Intro vs Ekstro", icon: Swords, Page: IntroEkstro },
 ];
 
 function Youtube({ active }: { active: boolean }) {

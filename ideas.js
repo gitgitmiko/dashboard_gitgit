@@ -8,9 +8,6 @@ import { join } from "node:path";
 
 const REPOS = process.env.REPOS_DIR || join(homedir(), "github-repos");
 const WHATIF = join(REPOS, "whatif-automation");
-const KAIARA_RUNS = join(REPOS, "nostalgia-reels/runs");
-const STANDUP_OUTBOX = join(REPOS, "gitgit_standup/data/outbox");
-const LATEST = 5; // video terakhir yang ditampilkan untuk Kai & Kak Ara dan Stand-up
 
 const readJson = async (f) => JSON.parse(await readFile(f, "utf8"));
 
@@ -53,30 +50,6 @@ async function whatif() {
   return { date, insight: ideas.insight || "", items, drafts: ideas.drafts || [], juri: ideas.juri || null };
 }
 
-/** Naskah Kai & Kak Ara terakhir: calon-calon naskah, nilai juri Opus, dan alasannya (tersimpan sejak 27 Nov 2026). */
-async function kaiara() {
-  const names = existsSync(KAIARA_RUNS) ? (await readdir(KAIARA_RUNS)).filter((n) => /^\d{8}-/.test(n)).sort().reverse() : [];
-  const items = [];
-  for (const n of names) {
-    const s = await readJson(join(KAIARA_RUNS, n, "script.json")).catch(() => null);
-    if (!s?.dialog) continue;
-    items.push({ run: n, date: `${n.slice(0, 4)}-${n.slice(4, 6)}-${n.slice(6, 8)}`, judul: s.judul, nilai: s.nilai_juri ?? null, punchline: s.dialog.at(-1)?.t || "", juri: s.juri || null });
-    if (items.length >= LATEST) break;
-  }
-  return { items };
-}
-
-/** Video Stand-up terakhir di outbox: kandidat topik yang dipertimbangkan riset, yang dipilih, dan sudutnya. */
-async function standup() {
-  const files = existsSync(STANDUP_OUTBOX) ? (await readdir(STANDUP_OUTBOX)).filter((f) => f.endsWith(".json")) : [];
-  const all = (await Promise.all(files.map((f) => readJson(join(STANDUP_OUTBOX, f)).catch(() => null)))).filter(Boolean);
-  const items = all
-    .sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")))
-    .slice(0, LATEST)
-    .map((it) => ({ run: it.run, judul: it.judul, created: it.created, status: it.status || "menunggu", topic: it.topic, tema: it.tema, riset: it.riset || null, juri: it.juri || null }));
-  return { items };
-}
-
 /** Performa channel whatif 30 hari (YouTube Analytics yang ditarik n8n tiap 05:30 ke data/analytics): per video
  *  views, % ditonton, dan detik penonton mulai pergi (saat yang masih menonton < 60%, rumus yang sama dengan riset). */
 export async function whatifPerformance() {
@@ -100,4 +73,4 @@ export async function whatifPerformance() {
   return { at: data.at || null, videos };
 }
 
-export const IDEAS = { whatif, kaiara, standup };
+export const IDEAS = { whatif };

@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
-import { fmtShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 // Kartu "Ide & penjurian" di tab Sosmed: kandidat yang dipertimbangkan tiap video, nilainya, dan yang terpilih.
@@ -22,15 +21,10 @@ type WhatifData = {
     hooks: Cand[];
   }[];
 };
-type KaiaraData = { items: { run: string; date: string; judul: string; nilai: number | null; punchline: string; juri: { nilai: number[]; terpilih: number; alasan: string; kandidat: { judul: string; punchline: string }[] } | null }[] };
-type Juri = { nilai: (number | null)[]; terpilih: number; alasan: string; oleh?: string; kandidat: { judul: string; punchline: string }[] };
-type StandupData = { items: { run: string; judul: string; created: string; status: string; topic: string; tema: string; riset: { sumber: string; kandidat: string[]; pilih: string; sudut: string } | null; juri: Juri | null }[] };
 
 const UPLOAD: Record<string, string> = { slot1: "10:00", slot2: "12:00", slot3: "15:00", slot4: "18:00", slot5: "20:00" };
 const DESC = {
   whatif: "Jam 19:00 Sonnet meriset Shorts yang sedang meledak dan menulis 10 naskah untuk besok; Opus menilai peluang views-nya, 4 fakta + 1 horor terbaik dicek fakta lalu diproduksi",
-  kaiara: "Jam 19:30 Sonnet mencari yang sedang ramai (web search) dan menulis 10 naskah; Opus menilai peluang views-nya, yang terbaik diproduksi malam itu",
-  standup: "Jam 19:00 Sonnet mencari topik viral (web search) dan menulis 8 naskah; Opus menilai peluang views-nya, yang terbaik diproduksi malam itu",
 };
 
 /** Daftar kandidat; yang terpilih ditandai. */
@@ -116,71 +110,10 @@ function Whatif({ d }: { d: WhatifData }) {
   );
 }
 
-function Kaiara({ d }: { d: KaiaraData }) {
-  return (
-    <>
-      {d.items.map((e, k) => (
-        <Item key={e.run} open={k === 0} title={e.judul} meta={`${e.date}${e.nilai != null ? ` · nilai juri ${e.nilai}` : ""}`}>
-          {e.juri ? (
-            <>
-              <div>
-                <Label>Calon naskah (judul · punchline) dan nilai juri Opus</Label>
-                <Candidates items={e.juri.kandidat.map((c, j) => ({ text: `${c.judul} · "${c.punchline}"`, score: e.juri!.nilai[j] ?? null, chosen: j === e.juri!.terpilih }))} />
-              </div>
-              {e.juri.alasan && <p className="text-xs text-muted-foreground">Alasan juri: {e.juri.alasan}</p>}
-            </>
-          ) : (
-            <>
-              <p className="text-muted-foreground">Punchline: "{e.punchline}"</p>
-              <Missing>Calon naskah lain dan alasan juri tidak tersimpan untuk naskah ini (dicatat mulai 27 Nov 2026).</Missing>
-            </>
-          )}
-        </Item>
-      ))}
-    </>
-  );
-}
-
-function Standup({ d }: { d: StandupData }) {
-  return (
-    <>
-      {d.items.map((v, k) => (
-        <Item key={v.run} open={k === 0} title={v.judul} meta={`diproduksi ${fmtShort(v.created)} · ${v.riset?.sumber || v.tema}`}>
-          {v.juri ? (
-            <>
-              <div>
-                <Label>Draf naskah (judul · punchline) dan nilai juri {v.juri.oleh === "opus" ? "Opus" : v.juri.oleh || ""}</Label>
-                <Candidates items={v.juri.kandidat.map((c, j) => ({ text: `${c.judul} · "${c.punchline}"`, score: v.juri!.nilai[j] ?? null, chosen: j === v.juri!.terpilih }))} />
-              </div>
-              {v.juri.alasan && <p className="text-xs text-muted-foreground">Alasan juri: {v.juri.alasan}</p>}
-              {v.riset?.sudut && <p className="text-xs text-muted-foreground">Topik: {v.riset.sudut}</p>}
-            </>
-          ) : v.riset ? (
-            <>
-              {v.riset.kandidat.length > 0 && (
-                <div>
-                  <Label>Kandidat topik</Label>
-                  <Candidates items={v.riset.kandidat.map((t) => ({ text: t, chosen: t === v.riset!.pilih }))} />
-                </div>
-              )}
-              {v.riset.sudut && <p className="text-xs text-muted-foreground">Sudut: {v.riset.sudut}</p>}
-            </>
-          ) : (
-            <>
-              <p className="text-muted-foreground">Topik: {v.topic}</p>
-              <Missing>Kandidat topik lain tidak tersimpan untuk video ini (dicatat mulai produksi 27 Nov 2026 malam).</Missing>
-            </>
-          )}
-        </Item>
-      ))}
-    </>
-  );
-}
-
-export function IdeasCard({ channel, active }: { channel: "whatif" | "kaiara" | "standup"; active: boolean }) {
+export function IdeasCard({ channel, active }: { channel: "whatif"; active: boolean }) {
   const q = useQuery({
     queryKey: ["ideas", channel],
-    queryFn: () => api<WhatifData & KaiaraData & StandupData>(`/api/ideas/${channel}`),
+    queryFn: () => api<WhatifData>(`/api/ideas/${channel}`),
     enabled: active,
     refetchInterval: active ? 120000 : false,
   });
@@ -198,8 +131,6 @@ export function IdeasCard({ channel, active }: { channel: "whatif" | "kaiara" | 
         {!d && !q.error && <p className="text-sm text-muted-foreground">Memuat…</p>}
         {d && !d.items.length && <p className="text-sm text-muted-foreground">Belum ada data.</p>}
         {d && channel === "whatif" && <Whatif d={d} />}
-        {d && channel === "kaiara" && <Kaiara d={d} />}
-        {d && channel === "standup" && <Standup d={d} />}
       </CardContent>
     </Card>
   );

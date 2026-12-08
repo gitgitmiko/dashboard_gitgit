@@ -91,11 +91,9 @@ const SOCIAL_API_KEY = process.env.SOCIAL_API_KEY || "";
 // API monitoring "Apa yang terjadi jika" (whatif-automation, service whatif); dibaca read-only.
 const WHATIF_API_URL = (process.env.WHATIF_API_URL || "http://172.18.0.1:8798").replace(/\/+$/, "");
 const WHATIF_API_TOKEN = process.env.WHATIF_API_TOKEN || "";
-// API outbox video "Gitgit Stand-up" (gitgit_standup, service gitgit-standup-api); dibaca read-only.
-const STANDUP_API_URL = (process.env.STANDUP_API_URL || "http://172.18.0.1:8797").replace(/\/+$/, "");
-const STANDUP_API_TOKEN = process.env.STANDUP_API_TOKEN || "";
-// Outbox video Kai & Kak Ara (nostalgia-reels): preview video yang sudah diproduksi tapi belum tayang.
-const DUO_OUTBOX_DIR = resolve(process.env.DUO_OUTBOX_DIR || "/home/gitgitmiko/github-repos/nostalgia-reels/data/outbox");
+// Upload YouTube "Intro vs Ekstro" (intro-ekstro/pipeline, service intro-ekstro-api); dibaca read-only.
+// Token dibaca dari pipeline/.env milik pipeline itu sendiri, jadi tidak perlu disalin ke .env dashboard.
+const IVE_DIR = resolve(process.env.IVE_PIPELINE_DIR || join(HOME, "github-repos", "intro-ekstro", "pipeline"));
 const CCTV_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CCTV_FILE_RE = /^\d{2}-\d{2}-\d{2}\.mp4$/;
 const MAX_TERM = 16;
@@ -281,11 +279,11 @@ const KNOWN_PORTS = {
   8790: "Media n8n — nginx penyaji file media (media.gitgitmiko.my.id)",
   8791: "scraper-social-api — API konten Sosmed (scraper-data-gitgit)",
   8796: "gitgitdev-site — situs gitgitdev.my.id",
-  8797: "Gitgit Stand-up — API outbox video untuk n8n (service gitgit-standup-api)",
   8123: "Home Assistant — otomasi rumah (ha.gitgitmiko.my.id)",
   8554: "Frigate — restream RTSP kamera (go2rtc)",
   8555: "Frigate — WebRTC live view kamera",
   8798: "What If — API pipeline whatif-automation",
+  8799: "Intro vs Ekstro — API upload YouTube untuk n8n (service intro-ekstro-api)",
   8971: "Frigate — NVR/deteksi objek CCTV (cctv.gitgitmiko.my.id)",
   20128: "9router — router/proxy model AI (9router.gitgitmiko.my.id)",
   20241: "cloudflared — metrik tunnel Cloudflare",
@@ -1267,10 +1265,10 @@ async function fetchSocial(endpoint, params) {
   return data;
 }
 
-// Akun yang jadi fokus per platform (2026-11-23): IG @gitgit_infogame dan @kaidankakara, FB @kaidankakara. Akun
-// lain (InfoPol, InfoCrypto, InfoSaham) disembunyikan dari dashboard; posting otomatisnya sendiri diatur di
-// scraper-data-gitgit/social_accounts.json. Kosongkan daftar untuk menampilkan semua lagi.
-const SOSMED_FOCUS = { instagram: ["game", "kaiara"], facebook: ["kaiara"] };
+// Akun yang jadi fokus per platform: hanya IG @gitgit_infogame (Kai & Kak Ara dihentikan 2026-12-08; InfoPol,
+// InfoCrypto, InfoSaham sebelumnya). Posting otomatisnya diatur di scraper-data-gitgit/social_accounts.json.
+// Kosongkan daftar untuk menampilkan semua lagi.
+const SOSMED_FOCUS = { instagram: ["game"], facebook: [] };
 
 function focusOf(params) {
   return SOSMED_FOCUS[params.get("platform") || ""] || null;
@@ -1333,11 +1331,28 @@ async function focusOverview(params) {
   return { ...ov, ...stats, last, next: upcoming.sort((x, y) => x.at.localeCompare(y.at))[0] || null };
 }
 
-// Dua pipeline YouTube yang dipantau tab Sosmed; endpoint monitornya sama (whatif yang lebih dulu ada).
+// Pipeline YouTube yang dipantau lewat endpoint /api/monitor/* (Intro vs Ekstro punya endpoint sendiri, di bawah).
 const YT_MONITORS = {
   whatif: { url: WHATIF_API_URL, token: WHATIF_API_TOKEN, tokenName: "WHATIF_API_TOKEN", name: "Apa yang terjadi jika", service: "whatif" },
-  standup: { url: STANDUP_API_URL, token: STANDUP_API_TOKEN, tokenName: "STANDUP_API_TOKEN", name: "Gitgit Stand-up", service: "gitgit-standup-api" },
 };
+
+/** GET ke API pipeline Intro vs Ekstro; tokennya dibaca dari pipeline/.env setiap kali (berkas kecil). */
+async function iveFetch(apiPath) {
+  let env;
+  try {
+    env = Object.fromEntries((await readFile(join(IVE_DIR, ".env"), "utf8")).split("\n").filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1).trim()]));
+  } catch {
+    throw httpError(503, `pipeline/.env Intro vs Ekstro tidak terbaca (${IVE_DIR})`);
+  }
+  try {
+    return await fetch(`http://${env.IVE_API_HOST || "172.18.0.1"}:${env.IVE_API_PORT || "8799"}${apiPath}`, {
+      headers: { "X-Token": env.IVE_API_TOKEN || "" },
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw httpError(502, "API Intro vs Ekstro tidak bisa dihubungi (service intro-ekstro-api mati?)");
+  }
+}
 
 async function fetchMonitor(mon, endpoint, params = new URLSearchParams()) {
   if (!mon.token) throw httpError(503, `${mon.tokenName} belum di-set di .env dashboard`);
@@ -1358,25 +1373,6 @@ async function fetchMonitor(mon, endpoint, params = new URLSearchParams()) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw httpError(res.status, data.error || `API ${mon.name} error ${res.status}`);
   return data;
-}
-
-/** Riwayat video Gitgit Stand-up; API outbox hanya mengembalikan semua baris, jadi disaring dan dipaginasi di sini. */
-async function standupHistory(params) {
-  const rows = await fetchMonitor(YT_MONITORS.standup, "history", params);
-  const status = params.get("status");
-  const date = params.get("date");
-  let list = rows;
-  if (status) list = list.filter((r) => (r.status || "menunggu") === status);
-  if (date) list = list.filter((r) => String(r.created || "").slice(0, 10) === date);
-  const size = Math.min(MAX_LIST, Math.max(1, Number(params.get("pageSize")) || PAGE_SIZES[0]));
-  const totalPages = Math.max(1, Math.ceil(list.length / size));
-  const page = Math.min(Math.max(1, Number(params.get("page")) || 1), totalPages);
-  return {
-    runs: list.slice((page - 1) * size, page * size).map((r) => ({ ...r, status: r.status || "menunggu" })),
-    total: list.length,
-    page,
-    totalPages,
-  };
 }
 
 // Log service yang ditulis journald (unit sistem maupun --user). Unit-unit itu dijalankan oleh user yang sama dengan
@@ -1404,64 +1400,6 @@ function sosmedLogFilter(account) {
     const tag = /: \[([\w-]+)\] /.exec(l)?.[1];
     return !tag || tag === account;
   };
-}
-
-const STANDUP_SLOTS = ["10:00", "12:00", "15:00", "18:00", "20:00"];
-const LATE_MIN = 90; // n8n terbukti bisa telat ~1 jam mengambil video; jangan buru-buru menandai terlewat
-const slotMin = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
-
-/** Jam WIB suatu waktu: tanggal "YYYY-MM-DD" dan menit sejak tengah malam. */
-function wibClock(when) {
-  const [date, time] = new Date(when ?? Date.now()).toLocaleString("sv-SE", { timeZone: "Asia/Jakarta" }).split(" ");
-  const [h, m] = time.split(":").map(Number);
-  return { date, minutes: h * 60 + m };
-}
-
-/** Overview Gitgit Stand-up plus jadwal 5 slot hari ini. Outbox tidak menyimpan slot, jadi slotnya diturunkan dari
- *  jam video diambil n8n (picked) dan urutan video yang masih menunggu — mengikuti bentuk schedule-nya whatif. */
-async function standupOverview() {
-  const [ov, rows] = await Promise.all([
-    fetchMonitor(YT_MONITORS.standup, "overview"),
-    fetchMonitor(YT_MONITORS.standup, "history"),
-  ]);
-  const now = wibClock();
-  const runs = [...rows].sort((a, b) => String(a.created || "").localeCompare(String(b.created || "")));
-
-  // Slot yang sudah terisi: video yang diambil n8n hari ini, dijendela [slot, slot berikutnya).
-  const taken = new Map();
-  const used = new Set();
-  for (const r of runs) {
-    const p = r.picked ? wibClock(r.picked) : null;
-    if (!p || p.date !== now.date) continue;
-    const i = STANDUP_SLOTS.findIndex((s, idx) => p.minutes >= slotMin(s) && p.minutes < (idx + 1 < STANDUP_SLOTS.length ? slotMin(STANDUP_SLOTS[idx + 1]) : 1440));
-    if (i >= 0 && !taken.has(i)) {
-      taken.set(i, r);
-      used.add(r.run);
-    }
-  }
-  // Sisa slot (yang belum lewat) memakai video outbox menunggu paling lama — urutan yang sama dengan n8n.
-  const pending = runs.filter((r) => !used.has(r.run) && r.status !== "uploaded");
-  let pi = 0;
-  const schedule = STANDUP_SLOTS.map((slot, i) => {
-    // Slot dianggap terlewat bila jamnya sudah lewat jauh ATAU slot sesudahnya sudah sempat mengambil video —
-    // berarti slot ini memang dilewati n8n, bukan hanya telat.
-    const late = now.minutes >= slotMin(slot) + LATE_MIN || STANDUP_SLOTS.slice(i + 1).some((_, j) => taken.has(i + 1 + j));
-    const run = taken.get(i) || (!late && pi < pending.length ? pending[pi++] : null);
-    return { slot, upload: slot, produce: run?.created || null, run, status: run ? run.status : late ? "missed" : "waiting" };
-  });
-
-  const weekAgo = new Date(Date.parse(now.date) - 6 * 864e5).toISOString().slice(0, 10);
-  const today = { uploaded: 0, failed: 0 };
-  const week = { uploaded: 0, failed: 0 };
-  for (const r of runs) {
-    const at = wibClock(r.picked || r.created);
-    if (at.date === now.date && r.status in today) today[r.status] += 1;
-    if (at.date >= weekAgo && r.status in week) week[r.status] += 1;
-  }
-  const nextIdx = STANDUP_SLOTS.findIndex((s) => now.minutes < slotMin(s));
-  const nextDate = nextIdx >= 0 ? now.date : new Date(Date.parse(now.date) + 864e5).toISOString().slice(0, 10);
-  const nextSlot = nextIdx >= 0 ? STANDUP_SLOTS[nextIdx] : STANDUP_SLOTS[0];
-  return { ...ov, today: { ...today, planned: STANDUP_SLOTS.length }, week, next: { at: `${nextDate}T${nextSlot}:00+07:00`, upload: nextSlot }, schedule };
 }
 
 function cctvRecordingFromFile(dateDir, name, st) {
@@ -1713,7 +1651,7 @@ const server = createServer(async (req, res) => {
   const path = pathname.replace(/\/+$/, "") || "/";
   const base = BASE;
 
-  if (isLockedPublicHost(req) && !/^\/preview\/(whatif|duo|standup)\//.test(path.slice(base.length))) {
+  if (isLockedPublicHost(req) && !/^\/preview\/whatif\//.test(path.slice(base.length))) {
     if (req.method === "GET" || req.method === "HEAD") {
       res.writeHead(302, { Location: `https://${DASHBOARD_HOST}/`, "Cache-Control": "no-store" });
       res.end();
@@ -1790,121 +1728,6 @@ const server = createServer(async (req, res) => {
     }
     const headers = { "Cache-Control": "no-store" };
     for (const h of ["content-type", "content-length", "content-range", "accept-ranges", "content-disposition"]) {
-      if (up.headers.get(h)) headers[h] = up.headers.get(h);
-    }
-    res.writeHead(up.status, headers);
-    if (!up.body || req.method === "HEAD") {
-      up.body?.cancel();
-      res.end();
-      return;
-    }
-    Readable.fromWeb(up.body).on("error", () => res.destroy()).pipe(res);
-    return;
-  }
-
-  // Preview video Kai & Kak Ara dari outbox nostalgia-reels: yang sudah diproduksi tapi belum tayang.
-  // Publik seperti preview What If — link video/cover bisa dibagikan sebelum diunggah ke sosmed.
-  const duoPreview = /^\/preview\/duo\/([\w-]+)\.(mp4|jpg)$/.exec(path.slice(base.length));
-  if (path.startsWith(base) && duoPreview && (req.method === "GET" || req.method === "HEAD")) {
-    let item;
-    try {
-      item = JSON.parse(readFileSync(join(DUO_OUTBOX_DIR, `${duoPreview[1]}.json`), "utf8"));
-    } catch {
-      send(res, 404, "Video tidak ditemukan");
-      return;
-    }
-    const file = duoPreview[2] === "mp4" ? item.video : item.cover;
-    let st;
-    try {
-      st = statSync(file);
-    } catch {
-      send(res, 404, "Berkas tidak ditemukan");
-      return;
-    }
-    if (!st.isFile()) {
-      send(res, 404, "Berkas tidak ditemukan");
-      return;
-    }
-    if (duoPreview[2] === "mp4") {
-      sendVideoStream(req, res, file, st, `${duoPreview[1]}.mp4`, false);
-      return;
-    }
-    res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": st.size, "Cache-Control": "private, max-age=3600" });
-    if (req.method === "HEAD") {
-      res.end();
-      return;
-    }
-    createReadStream(file).pipe(res);
-    return;
-  }
-
-  // Thumbnail video stand-up yang belum terupload (sesudah terupload, thumbnail diambil dari YouTube).
-  // Butuh login karena dipakai tab Sosmed; kunci API outbox tidak pernah dikirim ke browser.
-  const suThumb = /^\/api\/standup\/thumb\/([\w-]+)$/.exec(path.slice(base.length));
-  if (path.startsWith(base) && suThumb && (req.method === "GET" || req.method === "HEAD")) {
-    if (!requireAuth(req, res)) return;
-    let up;
-    try {
-      up = await fetch(`${STANDUP_API_URL}/api/videos/${suThumb[1]}/thumbnail.jpg`, {
-        headers: { "X-Token": STANDUP_API_TOKEN },
-        signal: AbortSignal.timeout(10000),
-      });
-    } catch {
-      send(res, 502, "Service gitgit-standup-api tidak bisa dihubungi");
-      return;
-    }
-    if (!up.ok) {
-      up.body?.cancel();
-      send(res, 404, "Thumbnail tidak ditemukan");
-      return;
-    }
-    const headers = { "Cache-Control": "private, max-age=3600" };
-    for (const h of ["content-type", "content-length"]) {
-      if (up.headers.get(h)) headers[h] = up.headers.get(h);
-    }
-    res.writeHead(up.status, headers);
-    if (!up.body || req.method === "HEAD") {
-      up.body?.cancel();
-      res.end();
-      return;
-    }
-    Readable.fromWeb(up.body).on("error", () => res.destroy()).pipe(res);
-    return;
-  }
-
-  // Preview video stand-up yang belum terupload (sesudah terupload, tonton di YouTube). Diteruskan dari API outbox
-  // lengkap dengan header Range, supaya pemutar di browser bisa seek; kunci API tidak pernah dikirim ke browser.
-  // /api/standup/video butuh login; /preview/standup publik seperti preview What If, hanya selama belum terupload.
-  const suVideo = /^\/(api\/standup\/video|preview\/standup)\/([\w-]+)\.mp4$/.exec(path.slice(base.length));
-  if (path.startsWith(base) && suVideo && (req.method === "GET" || req.method === "HEAD")) {
-    const isPublic = suVideo[1] === "preview/standup";
-    if (!isPublic && !requireAuth(req, res)) return;
-    if (!STANDUP_API_URL || !STANDUP_API_TOKEN) {
-      send(res, 503, "API stand-up belum dikonfigurasi");
-      return;
-    }
-    if (isPublic) {
-      const rows = await fetchMonitor(YT_MONITORS.standup, "history").catch(() => []);
-      if (!rows.some((r) => r.run === suVideo[2] && r.status !== "uploaded")) {
-        send(res, 404, "Link preview sudah tidak berlaku (video sudah terupload ke YouTube).");
-        return;
-      }
-    }
-    let up;
-    try {
-      up = await fetch(`${STANDUP_API_URL}/api/videos/${suVideo[2]}.mp4`, {
-        headers: { "X-Token": STANDUP_API_TOKEN, ...(req.headers.range ? { Range: req.headers.range } : {}) },
-      });
-    } catch {
-      send(res, 502, "API stand-up tidak bisa dihubungi");
-      return;
-    }
-    if (!up.ok && up.status !== 206) {
-      send(res, up.status, up.status === 404 ? "Video tidak ditemukan." : "Gagal mengambil video.");
-      return;
-    }
-    const headers = { "Cache-Control": isPublic ? "no-store" : "private, max-age=3600" };
-    for (const h of ["content-type", "content-length", "content-range", "accept-ranges"]) {
       if (up.headers.get(h)) headers[h] = up.headers.get(h);
     }
     res.writeHead(up.status, headers);
@@ -2231,9 +2054,6 @@ const server = createServer(async (req, res) => {
     if (!requireAuth(req, res)) return;
     const MIN = 5;
     const SOURCES = [
-      ["standup", join(HOME, "github-repos", "gitgit_standup", "data", "antrean"), (d) => d.tema?.startsWith("viral:"), (d) => [d.judul, d.tema, ""]], // "punchline" stand-up = salam penutup
-      ["kaiara", join(HOME, "github-repos", "nostalgia-reels", "data", "antrean"), (d) => !!d.viral,
-        (d) => [d.script?.judul, d.theme, d.script?.dialog?.at(-1)?.t]],
       // What If: data/bank/<tanggal>.json dari shorts/ideas.py (lolos juri + cek fakta, pipeline/bank.py)
       ["whatif", join(HOME, "github-repos", "whatif-automation", "data", "bank"), () => false,
         (d) => [d.script?.yt_title || d.script?.title, d.idea?.topic, d.script?.scenes?.[0]?.text]],
@@ -2293,7 +2113,7 @@ const server = createServer(async (req, res) => {
   if (path === `${base}/api/peran-ai` && (req.method === "GET" || req.method === "PUT")) {
     if (!requireAuth(req, res)) return;
     const file = join(HOME, ".config", "gitgit-studio", "peran-ai.json");
-    const CHANNELS = ["standup", "kaiara", "whatif"];
+    const CHANNELS = ["whatif"]; // stand-up & Kai & Kak Ara dihentikan 2026-12-07/08
     const DEFAULTS = { riset: "claude:sonnet", penulis: "claude:sonnet", juri: "claude:opus", cek: "claude:opus" };
     const CHOICES = ["claude:sonnet", "claude:opus", "mimo:pro", "mimo:flash", "hermes"];
     const full = (saved) =>
@@ -2335,7 +2155,7 @@ const server = createServer(async (req, res) => {
   }
 
   // Ide & penjurian per channel (modul ideas.js), untuk kartu di tab Sosmed.
-  const ideasMatch = /^\/api\/ideas\/(whatif|kaiara|standup)$/.exec(path.slice(base.length));
+  const ideasMatch = /^\/api\/ideas\/(whatif)$/.exec(path.slice(base.length));
   if (path.startsWith(base) && ideasMatch && req.method === "GET") {
     if (!requireAuth(req, res)) return;
     try {
@@ -2540,15 +2360,42 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  const monMatch = /^\/api\/(whatif|standup)\/(overview|history|logs)$/.exec(path.slice(base.length));
+  const monMatch = /^\/api\/(whatif)\/(overview|history|logs)$/.exec(path.slice(base.length));
   if (path.startsWith(base) && monMatch && req.method === "GET") {
     if (!requireAuth(req, res)) return;
     try {
-      let data;
-      if (monMatch[1] === "standup" && monMatch[2] === "overview") data = await standupOverview();
-      else if (monMatch[1] === "standup" && monMatch[2] === "history") data = await standupHistory(url.searchParams);
-      else data = await fetchMonitor(YT_MONITORS[monMatch[1]], monMatch[2], url.searchParams);
+      const data = await fetchMonitor(YT_MONITORS[monMatch[1]], monMatch[2], url.searchParams);
       sendJson(res, 200, { ok: true, ...data });
+    } catch (err) {
+      sendJson(res, err.status || 502, { ok: false, message: err.message });
+    }
+    return;
+  }
+
+  // Intro vs Ekstro: jadwal tayang tiap video, thumbnail dari folder episode, dan log pipeline (tab Sosmed → YouTube).
+  const iveMatch = /^\/api\/introekstro\/(plan|logs|thumb\/([\w-]+))$/.exec(path.slice(base.length));
+  if (path.startsWith(base) && iveMatch && req.method === "GET") {
+    if (!requireAuth(req, res)) return;
+    try {
+      if (iveMatch[1] === "logs") {
+        const lines = Math.max(20, Math.min(1000, Number(url.searchParams.get("lines")) || 200));
+        const out = [];
+        for (const name of ["api", "siapkan"]) {
+          const text = await readFile(join(IVE_DIR, "logs", `${name}.log`), "utf8").catch(() => "");
+          // hanya baris bertanggal (peringatan pustaka whisper dibuang), diberi label sumbernya sesudah jamnya
+          for (const l of text.split("\n").slice(-4 * lines)) if (/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /.test(l)) out.push(`${l.slice(0, 19)} [${name}] ${l.slice(20)}`);
+        }
+        sendJson(res, 200, { ok: true, lines: out.sort().slice(-lines) });
+        return;
+      }
+      const up = await iveFetch(iveMatch[2] ? `/api/videos/${iveMatch[2]}/thumb` : "/api/plan");
+      if (!up.ok) throw httpError(up.status === 404 ? 404 : 502, up.status === 404 ? "Tidak ditemukan" : `API Intro vs Ekstro error ${up.status}`);
+      if (!iveMatch[2]) {
+        sendJson(res, 200, { ok: true, ...(await up.json()) });
+        return;
+      }
+      res.writeHead(200, { "Content-Type": up.headers.get("content-type") || "image/png", "Cache-Control": "private, max-age=600" });
+      Readable.fromWeb(up.body).on("error", () => res.destroy()).pipe(res);
     } catch (err) {
       sendJson(res, err.status || 502, { ok: false, message: err.message });
     }
