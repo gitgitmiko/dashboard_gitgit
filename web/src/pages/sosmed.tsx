@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Camera, Gamepad2, Clapperboard, Swords, SquarePlay } from "lucide-react";
+import { Camera, Gamepad2, TrainFront, Swords, SquarePlay } from "lucide-react";
 import { DateFilter, ErrText, ExtLink, PostBadge, Thumb } from "@/components/automation";
 import { SubTabs, type SubTabDef } from "@/components/subtabs";
 import { ErrorNote, LogView, PageSizeSelect, Pager, RefreshButton, StatCard } from "@/components/common";
@@ -322,7 +322,7 @@ function Instagram({ active }: { active: boolean }) {
 
 // Isi tab YouTube: tiap channel/pipeline punya pemantauannya sendiri (jadwal, riwayat video, log service).
 const YOUTUBES: SubTabDef<"whatif" | "introekstro">[] = [
-  { id: "whatif", label: "Apa yang terjadi jika", icon: Clapperboard, Page: Whatif },
+  { id: "whatif", label: "Andai Kereta", icon: TrainFront, Page: Whatif },
   { id: "introekstro", label: "Intro vs Ekstro", icon: Swords, Page: IntroEkstro },
 ];
 

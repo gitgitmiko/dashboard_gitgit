@@ -11,7 +11,8 @@ const WHATIF = join(REPOS, "whatif-automation");
 
 const readJson = async (f) => JSON.parse(await readFile(f, "utf8"));
 
-/** Riset whatif terbaru (5 ide + pola yang sedang menang) dan kandidat hook tiap Short yang diproduksi dari ide itu. */
+/** Riset Andai Kereta terbaru (mekanisme baru besok + pola yang sedang menang) dan kandidat ide yang dinilai Opus
+ *  saat menulis naskah Short dari ide itu (script.draft.json). */
 async function whatif() {
   const dir = join(WHATIF, "data/ideas");
   const files = existsSync(dir) ? (await readdir(dir)).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort() : [];
@@ -34,13 +35,13 @@ async function whatif() {
     let hooks = [];
     // Naskah jadi dari riset 19:00 sudah membawa kandidat hook-nya; tanpa itu dibaca dari produksinya.
     if (run || i.script) {
-      const s = i.script || (await readJson(join(WHATIF, "runs", run.id, "script.json")).catch(() => null));
-      const scores = s?.hook_scores || [];
+      const s = i.script || (await readJson(join(WHATIF, "runs", run.id, "script.draft.json")).catch(() => null));
+      const scores = (s?.kandidat || []).map((c) => c.skor ?? null);
       const best = scores.length ? scores.indexOf(Math.max(...scores)) : -1;
-      hooks = (s?.hook_candidates || []).map((text, k) => ({ text, score: scores[k] ?? null, chosen: k === best }));
+      hooks = (s?.kandidat || []).map((c, k) => ({ text: c.ide, score: scores[k], chosen: k === best }));
     }
     items.push({
-      slot: i.slot, mode: i.mode, seri: i.seri, topic: i.topic, angle: i.angle, hook: i.hook, nilai: i.nilai ?? null, alasan: i.alasan || "",
+      slot: i.slot, mekanisme: i.mekanisme || "", ytTitle: i.yt_title || "", topic: i.topic, angle: i.angle, hook: i.hook, nilai: i.skor ?? null, alasan: i.alasan || "",
       inspired: (i.inspired_by || []).map((v) => ({ title: v.title, views: v.views, why: v.why })),
       run: run ? { id: run.id, title: run.title, status: run.status } : null,
       unrelated: r && !run ? r.title : null,

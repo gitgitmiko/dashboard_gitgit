@@ -103,8 +103,8 @@ export function Whatif({ active }: { active: boolean }) {
       <Card className="gap-3">
         <CardHeader>
           <div>
-            <CardTitle>Jadwal hari ini · Apa yang terjadi jika</CardTitle>
-            <CardDescription className="mt-1.5">Video 5-8 menit · naskah Claude Sonnet, diverifikasi Claude Opus · gambar Google Flow · edit Concat · diupload n8n</CardDescription>
+            <CardTitle>Jadwal hari ini · Andai Kereta</CardTitle>
+            <CardDescription className="mt-1.5">Short 1-2 menit · cara kerja satu mekanisme kereta · animasi 3D (Remotion + three.js) · naskah ditulis &amp; dicek Claude Opus · narator Gemini · diupload n8n</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="px-2 sm:px-3">

@@ -43,8 +43,8 @@ export function PerformanceCard({ active }: { active: boolean }) {
         <div>
           <CardTitle>Performa channel · 30 hari</CardTitle>
           <CardDescription className="mt-1.5">
-            YouTube Analytics, ditarik n8n tiap 05:30{q.data?.at ? ` · diperbarui ${fmtShort(q.data.at)}` : ""}. Riset 19:00 memakai data ini: variasi dari
-            yang paling laku, dan pembuka yang lebih kuat bila penonton cepat pergi.
+            YouTube Analytics, ditarik n8n tiap 05:30{q.data?.at ? ` · diperbarui ${fmtShort(q.data.at)}` : ""}. Riset 19:00 memakai data ini untuk memilih
+            mekanisme baru yang mirip dengan yang paling laku.
           </CardDescription>
         </div>
         <CardAction>

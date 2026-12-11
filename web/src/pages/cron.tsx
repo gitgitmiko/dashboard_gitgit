@@ -66,7 +66,7 @@ function whatifProductions(ov: YtOverview | undefined, now: number): Row[] {
     .map((s) => {
       const r = s.run;
       const status: St = !r ? (now >= toMin(s.produce!) + 5 ? "missed" : "waiting") : r.status === "running" ? "running" : r.status === "failed" ? "failed" : "ok";
-      return { at: s.produce!, channel: "Apa yang terjadi jika", kind: "Produksi video", status, detail: r?.status === "failed" ? r.error : r?.title || r?.topic };
+      return { at: s.produce!, channel: "Andai Kereta", kind: "Produksi video", status, detail: r?.status === "failed" ? r.error : r?.title || r?.topic };
     });
 }
 
@@ -93,7 +93,7 @@ const AI: Record<string, string> = {
   "mimo:flash": "MiMo Flash",
   hermes: "Hermes",
 };
-const CHANNEL: [string, string][] = [["whatif", "Apa yang terjadi jika"]];
+const CHANNEL: [string, string][] = [["whatif", "Andai Kereta"]];
 const ROLE: [string, string][] = [["riset", "Riset"], ["penulis", "Penulis draf"], ["juri", "Juri"], ["cek", "Cek fakta"]];
 
 /** Siapa yang meriset, menulis draf, menjuri, dan mengecek fakta tiap channel (lib/peran_ai.py membaca berkas yang sama). */
@@ -298,7 +298,7 @@ export function Cron({ active }: { active: boolean }) {
     ? [
         ...auto.timeline.map((r) => ({ ...r, kind: r.what })),
         ...whatifProductions(qs.whatif.data, now),
-        ...ytUploads("Apa yang terjadi jika", qs.whatif.data, now),
+        ...ytUploads("Andai Kereta", qs.whatif.data, now),
         ...iveUploads(qs.introekstro.data, now),
         ...metaPosts("Instagram", qs.ig.data),
       ].sort((a, b) => a.at.localeCompare(b.at) || a.channel.localeCompare(b.channel))

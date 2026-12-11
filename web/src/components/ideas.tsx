@@ -14,7 +14,7 @@ type WhatifData = {
   juri: string | null;
   drafts: { topic: string; mode: string; title: string; nilai: number | null; alasan: string; slot: string | null; status: string | null }[];
   items: {
-    slot: string; mode: string; seri: string; topic: string; angle: string; hook: string; nilai: number | null; alasan: string;
+    slot: string; mekanisme: string; ytTitle: string; topic: string; angle: string; hook: string; nilai: number | null; alasan: string;
     inspired: { title: string; views: number; why: string }[];
     run: { id: string; title: string | null; status: string } | null;
     unrelated: string | null;
@@ -24,7 +24,7 @@ type WhatifData = {
 
 const UPLOAD: Record<string, string> = { slot1: "10:00", slot2: "12:00", slot3: "15:00", slot4: "18:00", slot5: "20:00" };
 const DESC = {
-  whatif: "Jam 19:00 Sonnet meriset Shorts yang sedang meledak dan menulis 10 naskah untuk besok; Opus menilai peluang views-nya, 4 fakta + 1 horor terbaik dicek fakta lalu diproduksi",
+  whatif: "Jam 19:00 Opus memilih satu mekanisme kereta baru untuk besok dari performa channel dan menulis spec-nya; jam 22:00 agen Claude membangun animasi 3D-nya; jam 01:00 Opus menulis 5 kandidat naskah, yang skornya tertinggi diproduksi dan tayang 12:00",
 };
 
 /** Daftar kandidat; yang terpilih ditandai. */
@@ -80,13 +80,14 @@ function Whatif({ d }: { d: WhatifData }) {
         </div>
       )}
       {d.items.map((i, k) => (
-        <Item key={i.slot} open={k === 0} title={`${UPLOAD[i.slot] || i.slot} · ${i.topic}`} meta={`${i.mode} · seri ${i.seri}${i.run?.title ? ` · ${i.run.title}` : i.unrelated ? "" : " · belum diproduksi"}`}>
+        <Item key={i.slot} open={k === 0} title={`${UPLOAD[i.slot] || i.slot} · ${i.topic}`} meta={`mekanisme ${i.mekanisme}${i.run?.title ? ` · ${i.run.title}` : i.unrelated ? "" : " · belum diproduksi"}`}>
           <p>{i.angle}</p>
-          {i.alasan && <p className="text-xs text-muted-foreground">Alasan juri ({i.nilai}): {i.alasan}</p>}
+          {i.ytTitle && <p className="text-xs text-muted-foreground">Draf judul: {i.ytTitle}</p>}
+          {i.alasan && <p className="text-xs text-muted-foreground">Alasan Opus ({i.nilai}): {i.alasan}</p>}
           {i.unrelated && <Missing>Slot ini sudah diproduksi sebelum riset selesai, tanpa ide ini: "{i.unrelated}".</Missing>}
           {i.hooks.length ? (
             <div>
-              <Label>Kandidat kalimat pembuka (nilai penulis)</Label>
+              <Label>Kandidat ide naskah (nilai Opus)</Label>
               <Candidates items={i.hooks} />
             </div>
           ) : (
