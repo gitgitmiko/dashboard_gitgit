@@ -16,7 +16,7 @@ from pathlib import Path
 HOME = Path.home()
 REPOS = HOME / "github-repos"
 DEST = Path("/mnt/data/share/Konten Automation Sigit")
-YT = DEST / "1. YouTube - Gimana Jadinya"
+YT = DEST / "1. YouTube - Andai Kereta"
 GITGIT = DEST / "4. Gitgit - Stand-up Comedy"
 IG = DEST / "2. Instagram - GitGit InfoGame"
 FB = DEST / "3. Facebook - Kai & Kak Ara"
@@ -51,18 +51,32 @@ def load(p):
 
 
 def gimana_jadinya():
-    runs = REPOS / "whatif-automation" / "runs"
-    for d in sorted(runs.glob("2026*-*-*")):
-        m = re.fullmatch(r"(\d{4})(\d\d)(\d\d)-(pagi|sore|malam)-\w+", d.name)
-        if not m or not (d / "final.mp4").exists():
+    """The whatif-automation channel (now "Andai Kereta"): published runs by month, reserve-stock runs, every other run
+    with a final.mp4 as a trial, plus the 3D world previews and channel art."""
+    root = REPOS / "whatif-automation"
+    runs = root / "runs"
+    for d in sorted(runs.iterdir()):
+        if not (d / "final.mp4").exists():
             continue
         s = load(d / "script.json")
         title = s.get("yt_title") or s.get("title") or d.name
-        mode = " (horor)" if s.get("mode") == "horor" else ""
-        put(d / "final.mp4", YT / "Video" / f"{m[1]}-{m[2]}" / (safe(f"{m[1]}-{m[2]}-{m[3]} {m[4]}{mode} - {title}") + ".mp4"))
-    for name in ("test-atc-v2", "test-horor-01", "test-profesi-kasir"):
-        put(runs / name / "final.mp4", YT / "Uji Coba" / f"{name}.mp4")
-    ch = REPOS / "whatif-automation" / "assets" / "channel"
+        m = re.fullmatch(r"(\d{4})(\d\d)(\d\d)-(pagi|sore|malam|slot\d|cadangan)-\w+", d.name)
+        if not m:  # tests, pilots, samples
+            put(d / "final.mp4", YT / "Uji Coba" / (safe(d.name) + ".mp4"))
+            continue
+        tag = " (horor)" if s.get("mode") == "horor" else " (mekanisme)" if s.get("style") == "mekanisme" else ""
+        base = safe(f"{m[1]}-{m[2]}-{m[3]} {m[4]}{tag} - {title}")
+        folder = YT / "Video" / ("Cadangan" if m[4] == "cadangan" else f"{m[1]}-{m[2]}")
+        put(d / "final.mp4", folder / (base + ".mp4"))
+        put(d / "thumbnail.jpg", folder / (base + ".jpg"))
+    # 3D world previews (shorts/out/dunia: the railway world tour and its contact sheet) and style tests
+    for f in sorted((root / "shorts" / "out" / "dunia").glob("*")):
+        if f.suffix.lower() in (".mp4", ".jpg") and not f.name.endswith(".part"):
+            put(f, YT / "Uji Coba" / "Dunia Kereta 3D" / f.name)
+    for f in sorted((root / "assets" / "style-3d-test").glob("*")):
+        if f.suffix.lower() in (".jpg", ".png"):
+            put(f, YT / "Uji Coba" / "Gaya 3D" / f.name)
+    ch = root / "assets" / "channel"
     for f in ("banner.jpg", "profile.png", "watermark.png", "gimanajadinya.md"):
         put(ch / f, YT / "Channel Art" / f)
 
