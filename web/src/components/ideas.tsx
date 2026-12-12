@@ -14,7 +14,8 @@ type WhatifData = {
   juri: string | null;
   drafts: { topic: string; mode: string; title: string; nilai: number | null; alasan: string; slot: string | null; status: string | null }[];
   items: {
-    slot: string; mekanisme: string; ytTitle: string; topic: string; angle: string; hook: string; nilai: number | null; alasan: string;
+    format: "mekanisme" | "cerita"; slot: string; mekanisme: string; ytTitle: string; topic: string; angle: string; hook: string; nilai: number | null; alasan: string;
+    kalimat: number; tokoh: string[]; shotBaru: { nama: string; deskripsi: string }[]; build: { status: string; alasan: string } | null;
     inspired: { title: string; views: number; why: string }[];
     run: { id: string; title: string | null; status: string } | null;
     unrelated: string | null;
@@ -24,7 +25,7 @@ type WhatifData = {
 
 const UPLOAD: Record<string, string> = { slot1: "10:00", slot2: "12:00", slot3: "15:00", slot4: "18:00", slot5: "20:00" };
 const DESC = {
-  whatif: "Jam 19:00 Opus memilih satu mekanisme kereta baru untuk besok dari performa channel dan menulis spec-nya; jam 22:00 agen Claude membangun animasi 3D-nya; jam 01:00 Opus menulis 5 kandidat naskah, yang skornya tertinggi diproduksi dan tayang 12:00",
+  whatif: "Jam 19:00 Opus memilih mekanisme kereta baru untuk besok (spec animasi) dan menulis naskah cerita besok lengkap dengan cek fakta; jam 22:00 agen Claude membangun set 3D mekanisme, lalu shot baru yang diminta cerita; produksi 01:00 (mekanisme, tayang 12:00) dan 03:00 (cerita, tayang 18:00)",
 };
 
 /** Daftar kandidat; yang terpilih ditandai. */
@@ -79,8 +80,11 @@ function Whatif({ d }: { d: WhatifData }) {
           />
         </div>
       )}
-      {d.items.map((i, k) => (
-        <Item key={i.slot} open={k === 0} title={`${UPLOAD[i.slot] || i.slot} · ${i.topic}`} meta={`mekanisme ${i.mekanisme}${i.run?.title ? ` · ${i.run.title}` : i.unrelated ? "" : " · belum diproduksi"}`}>
+      {d.items.map((i, k) =>
+        i.format === "cerita" ? (
+          <Cerita key={i.slot} i={i} open={k === 0} />
+        ) : (
+        <Item key={i.slot} open={k === 0} title={`${UPLOAD[i.slot] || i.slot} · ${i.topic}`} meta={`mekanisme ${i.mekanisme}${i.build ? ` · set 3D ${BUILD[i.build.status] || i.build.status}` : ""}${i.run?.title ? ` · ${i.run.title}` : i.unrelated ? "" : " · belum diproduksi"}`}>
           <p>{i.angle}</p>
           {i.ytTitle && <p className="text-xs text-muted-foreground">Draf judul: {i.ytTitle}</p>}
           {i.alasan && <p className="text-xs text-muted-foreground">Alasan Opus ({i.nilai}): {i.alasan}</p>}
@@ -106,8 +110,44 @@ function Whatif({ d }: { d: WhatifData }) {
             </div>
           )}
         </Item>
-      ))}
+        ),
+      )}
     </>
+  );
+}
+
+const BUILD: Record<string, string> = { ok: "jadi", gagal: "gagal", "tidak perlu": "tidak perlu", "tidak ada ide set baru": "tidak ada" };
+type IdeaItem = WhatifData["items"][number];
+
+/** Naskah cerita besok: pembukanya, tokoh dan suaranya, shot baru yang diminta dan hasil pembangunannya malam ini. */
+function Cerita({ i, open }: { i: IdeaItem; open: boolean }) {
+  const shot = i.shotBaru.length
+    ? ` · shot baru ${i.build ? BUILD[i.build.status] || i.build.status : "menunggu 22:00"}`
+    : "";
+  return (
+    <Item open={open} title={`${UPLOAD[i.slot] || i.slot} · cerita · ${i.ytTitle || i.topic}`}
+      meta={`${i.kalimat} kalimat${shot}${i.run?.title ? ` · ${i.run.title}` : i.unrelated ? "" : " · belum diproduksi"}`}>
+      <p>{i.topic}</p>
+      <div>
+        <Label>Pembuka naskah</Label>
+        <p className="mt-1 italic">"{i.hook}"</p>
+      </div>
+      {i.tokoh.length > 0 && <p className="text-xs text-muted-foreground">Tokoh: {i.tokoh.join(", ")} · narator Charon</p>}
+      {i.shotBaru.length > 0 && (
+        <div>
+          <Label>Shot baru untuk agen malam</Label>
+          <ul className="mt-1 flex flex-col gap-1 text-xs text-muted-foreground">
+            {i.shotBaru.map((b) => (
+              <li key={b.nama}>
+                <span className="font-medium text-foreground">{b.nama}</span> · {b.deskripsi}
+              </li>
+            ))}
+          </ul>
+          {i.build?.status === "gagal" && <Missing>Gagal dibangun ({i.build.alasan.slice(0, 160)}); video memakai shot cadangan.</Missing>}
+        </div>
+      )}
+      {i.unrelated && <Missing>Slot ini sudah diproduksi sebelum riset selesai, tanpa ide ini: "{i.unrelated}".</Missing>}
+    </Item>
   );
 }
 

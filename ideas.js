@@ -11,8 +11,8 @@ const WHATIF = join(REPOS, "whatif-automation");
 
 const readJson = async (f) => JSON.parse(await readFile(f, "utf8"));
 
-/** Riset Andai Kereta terbaru (mekanisme baru besok + pola yang sedang menang) dan kandidat ide yang dinilai Opus
- *  saat menulis naskah Short dari ide itu (script.draft.json). */
+/** Riset Andai Kereta terbaru: ide mekanisme baru besok (slot2) dan naskah cerita besok (slot4), pola yang sedang
+ *  menang, kandidat hook yang dinilai Opus, dan hasil pembangunan malam (set 3D, shot cerita baru) dari data/aset. */
 async function whatif() {
   const dir = join(WHATIF, "data/ideas");
   const files = existsSync(dir) ? (await readdir(dir)).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort() : [];
@@ -28,20 +28,32 @@ async function whatif() {
     db.close();
   }
   const items = [];
+  // hasil pembangunan malam: data/aset/<hari>.json (set mekanisme), <hari>-cerita.json (shot baru cerita)
+  const aset = async (f) => readJson(join(WHATIF, "data/aset", f)).catch(() => null);
+  const built = { mekanisme: await aset(`${date}.json`), cerita: await aset(`${date}-cerita.json`) };
   for (const i of ideas.ideas || []) {
     // Produksi yang mulai sebelum riset ditulis tidak memakai ide ini (penulis memilih topik sendiri).
     const r = runs[i.slot];
-    const run = r && Date.parse(r.started_at) >= researched ? r : null;
+    // (or whose title is the idea's: the ideas file is rewritten when the story idea is added, so its time can be later)
+    const run = r && (Date.parse(r.started_at) >= researched || (i.yt_title && r.title?.trim() === i.yt_title.trim())) ? r : null;
     let hooks = [];
     // Naskah jadi dari riset 19:00 sudah membawa kandidat hook-nya; tanpa itu dibaca dari produksinya.
-    if (run || i.script) {
+    const cerita = i.format === "cerita";
+    if (!cerita && (run || i.script)) {
       const s = i.script || (await readJson(join(WHATIF, "runs", run.id, "script.draft.json")).catch(() => null));
       const scores = (s?.kandidat || []).map((c) => c.skor ?? null);
       const best = scores.length ? scores.indexOf(Math.max(...scores)) : -1;
       hooks = (s?.kandidat || []).map((c, k) => ({ text: c.ide, score: scores[k], chosen: k === best }));
     }
+    const lines = cerita ? i.script?.lines || [] : [];
     items.push({
-      slot: i.slot, mekanisme: i.mekanisme || "", ytTitle: i.yt_title || "", topic: i.topic, angle: i.angle, hook: i.hook, nilai: i.skor ?? null, alasan: i.alasan || "",
+      format: cerita ? "cerita" : "mekanisme",
+      slot: i.slot, mekanisme: i.mekanisme || "", ytTitle: i.yt_title || "", topic: i.topic || i.topik || "", angle: i.angle || "", nilai: i.skor ?? null, alasan: i.alasan || "",
+      hook: cerita ? lines.slice(0, 3).map((x) => x.text).join(" ") : i.hook,
+      kalimat: lines.length,
+      tokoh: cerita ? Object.entries(i.script?.tokoh || {}).map(([n, t]) => (t.suara ? `${n} (${t.suara})` : n)) : [],
+      shotBaru: (i.shot_baru || []).map((b) => ({ nama: b.nama, deskripsi: b.deskripsi })),
+      build: (cerita ? built.cerita : i.baru ? built.mekanisme : null) && { status: (cerita ? built.cerita : built.mekanisme).status, alasan: (cerita ? built.cerita : built.mekanisme).alasan || "" },
       inspired: (i.inspired_by || []).map((v) => ({ title: v.title, views: v.views, why: v.why })),
       run: run ? { id: run.id, title: run.title, status: run.status } : null,
       unrelated: r && !run ? r.title : null,

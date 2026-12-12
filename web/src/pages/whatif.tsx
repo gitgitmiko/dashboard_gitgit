@@ -36,7 +36,9 @@ type Overview = {
 };
 type History = { runs: Run[]; total: number; page: number; totalPages: number };
 
-const SLOT: Record<string, string> = { slot1: "Jam 10:00", slot2: "Jam 12:00", slot3: "Jam 15:00", slot4: "Jam 18:00", slot5: "Jam 20:00", pagi: "Pagi", siang: "Siang", sore: "Sore", malam: "Malam", sample: "Sampel" };
+// slot2 = video mekanisme (cara kerja), slot4 = video cerita (sejak 2026-12-12)
+const FORMAT: Record<string, string> = { slot2: "Mekanisme", slot4: "Cerita" };
+const SLOT: Record<string, string> = { slot1: "Jam 10:00", slot2: "Jam 12:00 · mekanisme", slot3: "Jam 15:00", slot4: "Jam 18:00 · cerita", slot5: "Jam 20:00", pagi: "Pagi", siang: "Siang", sore: "Sore", malam: "Malam", sample: "Sampel" };
 const logTone = (l: string) => (/failed|error|gagal/i.test(l) ? "err" : /rendered|uploaded|started/.test(l) ? "ok" : "");
 const videoLen = (s?: number | null) => (s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "");
 
@@ -104,7 +106,13 @@ export function Whatif({ active }: { active: boolean }) {
         <CardHeader>
           <div>
             <CardTitle>Jadwal hari ini · Andai Kereta</CardTitle>
-            <CardDescription className="mt-1.5">Short 1-2 menit · cara kerja satu mekanisme kereta · animasi 3D (Remotion + three.js) · naskah ditulis &amp; dicek Claude Opus · narator Gemini · diupload n8n</CardDescription>
+            <CardDescription className="mt-1.5">
+              Dua Short sehari, animasi 3D (Remotion + three.js), naskah ditulis &amp; dicek Claude Opus, narator Gemini, efek suara earshot, diupload n8n.
+              <span className="mt-1 block">
+                <b>Mekanisme</b> (12:00): cara kerja satu mekanisme kereta, 1-2 menit. <b>Cerita</b> (18:00): orang biasa yang dibenci ternyata benar, ±30 kalimat
+                satu shot per kalimat, suara karakter terpisah.
+              </span>
+            </CardDescription>
           </div>
         </CardHeader>
         <CardContent className="px-2 sm:px-3">
@@ -112,14 +120,15 @@ export function Whatif({ active }: { active: boolean }) {
             <TableHeader>
               <TableRow>
                 <TableHead>Upload</TableHead>
+                <TableHead>Format</TableHead>
                 <TableHead>Produksi</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="hidden sm:table-cell">Video</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {!d && <TableEmpty cols={4}>Memuat…</TableEmpty>}
-              {d && !d.schedule.length && <TableEmpty cols={4}>Tidak ada jadwal hari ini</TableEmpty>}
+              {!d && <TableEmpty cols={5}>Memuat…</TableEmpty>}
+              {d && !d.schedule.length && <TableEmpty cols={5}>Tidak ada jadwal hari ini</TableEmpty>}
               {d?.schedule.map((s) => {
                 const r = s.run;
                 return (
@@ -127,6 +136,7 @@ export function Whatif({ active }: { active: boolean }) {
                     <TableCell className="align-top whitespace-nowrap">
                       <span className="tabular font-medium">{s.upload}</span>
                     </TableCell>
+                    <TableCell className="align-top">{FORMAT[s.slot] || s.slot}</TableCell>
                     <TableCell className="tabular align-top">{s.produce}</TableCell>
                     <TableCell className="align-top">
                       <VideoBadge status={s.status} />
