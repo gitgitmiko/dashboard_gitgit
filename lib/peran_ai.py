@@ -67,7 +67,7 @@ def _claude(model, system, user, web, timeout):
             "--setting-sources", "", "--no-session-persistence", "--system-prompt", system]
     if web:
         args += ["--allowedTools", tools]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_CODE") and k != "CLAUDECODE"}
+    env = {k: v for k, v in os.environ.items() if not (k.startswith("CLAUDE_CODE") and k != "CLAUDE_CODE_OAUTH_TOKEN") and k != "CLAUDECODE"}  # the long-lived token (setup-token) is kept
     r = subprocess.run(args, input=user, capture_output=True, text=True, cwd=SCRATCH, timeout=timeout, env=env)
     if r.returncode != 0 or not r.stdout.strip():
         raise RuntimeError(f"claude {model}: {(r.stderr or r.stdout).strip()[:300]}")
