@@ -64,7 +64,7 @@ def gimana_jadinya():
         if not m:  # tests, pilots, samples
             put(d / "final.mp4", YT / "Uji Coba" / (safe(d.name) + ".mp4"))
             continue
-        tag = " (horor)" if s.get("mode") == "horor" else " (mekanisme)" if s.get("style") == "mekanisme" else ""
+        tag = " (horor)" if s.get("mode") == "horor" else " (mekanisme)" if s.get("style") == "mekanisme" else " (cerita)" if s.get("style") == "cerita" else ""
         base = safe(f"{m[1]}-{m[2]}-{m[3]} {m[4]}{tag} - {title}")
         folder = YT / "Video" / ("Cadangan" if m[4] == "cadangan" else f"{m[1]}-{m[2]}")
         put(d / "final.mp4", folder / (base + ".mp4"))
