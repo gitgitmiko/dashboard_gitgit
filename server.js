@@ -797,10 +797,13 @@ function listTermSessions() {
 }
 
 function spawnPty(cwd = HOME) {
+  // the service's long-lived Claude token is for its own automated calls; an interactive shell (where `claude` and
+  // `claude remote-control` run) uses the full login instead
+  const {CLAUDE_CODE_OAUTH_TOKEN: _token, ...env} = process.env;
   return spawn(PYTHON, ["-u", PTY_BRIDGE], {
     cwd,
     env: {
-      ...process.env,
+      ...env,
       TERM: "xterm-256color",
       COLORTERM: "truecolor",
       LANG: process.env.LANG || "C.UTF-8",

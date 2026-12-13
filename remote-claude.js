@@ -128,6 +128,9 @@ function attachInput(name) {
 async function spawnTmuxRemote(repo, name) {
   const cmd = `${REMOTE_CMD} --name ${shellQuote(repo.name)}`;
   const script = [
+    // Remote Control needs the full claude.ai login; the long-lived token (CLAUDE_CODE_OAUTH_TOKEN, inference only,
+    // for the automation) would override it and fail, so a remote session never carries it.
+    "unset CLAUDE_CODE_OAUTH_TOKEN",
     `echo '[dashboard] Mencari sesi remote sebelumnya untuk ${repo.name.replace(/'/g, "")}…'`,
     // --continue keluar dengan error kalau tidak ada sesi sebelumnya; kalau ada, sesi itu disambung dalam
     // mode satu sesi yang keluar begitu sesinya selesai. Dua-duanya lanjut ke remote-control biasa,
