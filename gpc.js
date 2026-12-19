@@ -14,7 +14,7 @@ const GPC_DIR = process.env.GPC_CLI_DIR || join(HOME, "github-repos", "gpc-cli")
 const CACHE = join(HOME, ".cache", "dashboard-gitgit", "gpc");
 const STALE = 12 * 3600 * 1000;
 
-export const SERVICES = ["play", "admob", "adsense", "search", "meta"];
+export const SERVICES = ["play", "admob", "adsense", "search", "meta", "ai"];
 
 // One gpc-cli call: JSON on stdout. status/issues exit 2 when one app failed but still print every app.
 function gpc(args, timeout = 180000) {
@@ -57,6 +57,10 @@ const READ = {
   async meta(step) {
     return step("meta apps", ["meta", "apps"]);
   },
+  // Gemini / AI Studio keys through the Google Cloud APIs (gcloud login, no browser)
+  async ai(step) {
+    return { projects: await step("aistudio projects", ["aistudio", "projects"]), keys: await step("aistudio keys", ["aistudio", "keys"]) };
+  },
 };
 
 // ---------------------------------------------------------------- actions
@@ -84,6 +88,25 @@ function underProperty(url, c) {
 const pkgs = (c) => (c.play?.data || []).map((a) => a.pkg);
 const domains = (c) => (c.adsense?.data || []).map((s) => s.site);
 const metaIds = (c) => (c.meta?.data || []).map((a) => a.id);
+const geminiProjects = (c) => (c.ai?.data?.projects || []).filter((p) => p.gemini).map((p) => p.id);
+// a key of that project: live (deleted = false) or deleted within the last 30 days (deleted = true)
+function aiKey(p, c, deleted) {
+  const k = (c.ai?.data?.keys || []).find((x) => x.uid === String(p.uid || "") && x.project === String(p.project || ""));
+  if (!k || !!k.deleted !== deleted) throw Object.assign(new Error(`key ${p.uid} tidak ${deleted ? "ada di daftar terhapus" : "ditemukan"} di ${p.project} (muat ulang AI Studio)`), { status: 400 });
+  return ["--project", k.project];
+}
+function keyName(v) {
+  const n = String(v || "").trim();
+  if (!n || n.length > 63 || /[\r\n]/.test(n)) throw Object.assign(new Error("nama key 1–63 karakter"), { status: 400 });
+  return n;
+}
+function apiList(v) {
+  const list = String(v || "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (!list.length || list.some((x) => !/^[a-z0-9.-]+\.googleapis\.com$/.test(x))) throw Object.assign(new Error("daftar API tidak valid (contoh: generativelanguage.googleapis.com)"), { status: 400 });
+  return list.join(",");
+}
+// API key values never reach the audit log or the activity list: classic "AIza…" keys and the newer "AQ.…" format
+export const redact = (s) => String(s).replace(/\b(AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_.-]{20,})/g, (m) => m.slice(0, 4) + "…");
 
 export const ACTIONS = {
   "play.publish": { svc: "play", label: (p) => `Publish perubahan ${p.pkg}`, check: (p, c) => ["publish", inList(p.pkg, pkgs(c), "package")] },
@@ -120,6 +143,19 @@ export const ACTIONS = {
     label: (p) => `App ${p.id} ${p.value === "on" ? "Live" : "Development"}`,
     check: (p, c) => ["meta", "live", inList(p.id, metaIds(c), "App ID"), pick(p.value, ["on", "off"], "nilai")],
   },
+  "ai.create": {
+    svc: "ai",
+    label: (p) => `Buat API key "${p.name}" di ${p.project}`,
+    check: (p, c) => ["aistudio", "create", "--project", inList(p.project, geminiProjects(c), "project (Gemini API harus aktif)"), "--name", keyName(p.name)],
+  },
+  "ai.delete": { svc: "ai", label: (p) => `Hapus API key ${p.uid}`, check: (p, c) => ["aistudio", "delete", String(p.uid), ...aiKey(p, c, false)] },
+  "ai.restore": { svc: "ai", label: (p) => `Pulihkan API key ${p.uid}`, check: (p, c) => ["aistudio", "restore", String(p.uid), ...aiKey(p, c, true)] },
+  "ai.restrict": {
+    svc: "ai",
+    label: (p) => `Batasi API key ${p.uid}: ${p.services}`,
+    check: (p, c) => ["aistudio", "restrict", String(p.uid), ...aiKey(p, c, false), "--services", apiList(p.services)],
+  },
+  "ai.key-string": { svc: "ai", readOnly: true, label: (p) => `Tampilkan API key ${p.uid}`, check: (p, c) => ["aistudio", "key-string", String(p.uid), ...aiKey(p, c, false)] },
   // Sign in again: Chrome on a virtual display, shown in the dashboard through noVNC (see startLogin)
   "login.google": { svc: null, login: "google", label: () => "Login ulang Google (Play Console, AdMob, AdSense, Search Console)", check: () => ["login"] },
   "login.facebook": { svc: null, login: "facebook", label: () => "Login ulang Facebook (Meta for Developers)", check: () => ["login", "facebook"] },
@@ -196,7 +232,7 @@ async function runJob(job) {
   state.job = null;
   if (!job.dry && !job.readOnly) {
     await mkdir(CACHE, { recursive: true });
-    await appendFile(AUDIT, JSON.stringify({ at: job.finishedAt, user: job.user, action: job.action, label: job.label, args: job.args, exit: code, tail: job.lines.slice(-5) }) + "\n");
+    await appendFile(AUDIT, JSON.stringify({ at: job.finishedAt, user: job.user, action: job.action, label: job.label, args: job.args, exit: code, tail: job.lines.slice(-5).map(redact) }) + "\n");
     if (code === 0) {
       for (const fn of onDone) await Promise.resolve(fn(job)).catch(() => {});
       // show the result: the service of the action, or every service of the account that just signed in
@@ -340,6 +376,6 @@ function status() {
     queue: state.queue.filter((q) => q.read).map((q) => q.read),
     job: runningJob ? { id: runningJob.id, label: runningJob.label } : null,
     jobsQueued: state.queue.filter((q) => q.job).length,
-    jobs: [...jobs.values()].reverse().slice(0, 10).map(({ lines, ...j }) => ({ ...j, last: lines[lines.length - 1] || "" })),
+    jobs: [...jobs.values()].reverse().slice(0, 10).map(({ lines, child, vnc, args, ...j }) => ({ ...j, last: redact(lines[lines.length - 1] || "") })),
   };
 }

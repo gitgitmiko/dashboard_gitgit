@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { Banknote, Megaphone, Search, Smartphone, Boxes } from "lucide-react";
+import { Banknote, Megaphone, Search, Smartphone, Boxes, KeyRound } from "lucide-react";
 import { ErrText, ExtLink } from "@/components/automation";
 import { GpcAction, GpcLogin, JobList, type GpcJob } from "@/components/gpc-action";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableR
 import { api, postJson } from "@/lib/api";
 import { fmtShort } from "@/lib/format";
 
-type Svc = "play" | "admob" | "adsense" | "search" | "meta";
+type Svc = "play" | "admob" | "adsense" | "search" | "meta" | "ai";
 type Entry<T> = { at?: string; ms?: number; data: T | null; error: string | null; errorAt?: string; expired?: boolean } | null;
 type Issue = { title: string; summary: string; evidence: string[]; howToFix?: string; url: string };
 type PlayApp = {
@@ -42,9 +42,10 @@ type Gpc = {
   jobs: (Omit<GpcJob, "lines"> & { last: string })[];
 };
 
-const LABEL: Record<Svc, string> = { play: "Play Console", admob: "AdMob", adsense: "AdSense", search: "Search Console", meta: "Meta for Developers" };
+const LABEL: Record<Svc, string> = { play: "Play Console", admob: "AdMob", adsense: "AdSense", search: "Search Console", meta: "Meta for Developers", ai: "AI Studio (Gemini API key)" };
 // which account each service signs in with (one Google account for the four Google products)
-const SITE: Record<Svc, "google" | "facebook"> = { play: "google", admob: "google", adsense: "google", search: "google", meta: "facebook" };
+// ai has no browser login: it uses the gcloud CLI login on the server
+const SITE: Record<Svc, "google" | "facebook" | null> = { play: "google", admob: "google", adsense: "google", search: "google", meta: "facebook", ai: null };
 
 function useGpc(active: boolean) {
   return useQuery({
@@ -85,16 +86,22 @@ function ServiceCard<T>({ svc, active, children, description }: { svc: Svc; acti
             )}
           </div>
           <CardAction className="flex items-center gap-2">
-            <GpcLogin site={SITE[svc]} variant={e?.expired ? "outline-destructive" : "outline"}>
-              Login {SITE[svc] === "google" ? "Google" : "Facebook"}
-            </GpcLogin>
+            {SITE[svc] && (
+              <GpcLogin site={SITE[svc]!} variant={e?.expired ? "outline-destructive" : "outline"}>
+                Login {SITE[svc] === "google" ? "Google" : "Facebook"}
+              </GpcLogin>
+            )}
             <RefreshButton busy={running || queued || refresh.isPending} onClick={() => refresh.mutate()} />
           </CardAction>
         </CardHeader>
         {e?.error && (
           <CardContent>
             <ErrText>
-              {e.expired ? `Sesi ${SITE[svc] === "google" ? "Google" : "Facebook"} habis: tekan Login ${SITE[svc] === "google" ? "Google" : "Facebook"} di atas (${e.error})` : `Gagal dibaca ${fmtShort(e.errorAt)}: ${e.error}`}
+              {e.expired
+                ? SITE[svc]
+                  ? `Sesi ${SITE[svc] === "google" ? "Google" : "Facebook"} habis: tekan Login ${SITE[svc] === "google" ? "Google" : "Facebook"} di atas (${e.error})`
+                  : `Login gcloud habis: jalankan ~/google-cloud-sdk/bin/gcloud auth login --no-launch-browser di Terminal (${e.error})`
+                : `Gagal dibaca ${fmtShort(e.errorAt)}: ${e.error}`}
               {e.data ? " · data di bawah dari pembacaan terakhir yang berhasil" : ""}
             </ErrText>
           </CardContent>
@@ -484,12 +491,187 @@ function MetaPage({ active }: { active: boolean }) {
   );
 }
 
+type AiProject = { id: string; name: string; gemini: boolean; billing: boolean | null; keys: number | null };
+type AiKey = {
+  project: string;
+  uid: string;
+  name: string;
+  created: string;
+  deleted: string | null;
+  gemini: boolean;
+  targets: string[];
+  appRestriction: string | null;
+  unrestricted: boolean;
+  usage7d: { requests: number; errors: number; services: Record<string, number> } | null;
+};
+const num = (n: number) => n.toLocaleString("id-ID");
+
+function AiPage({ active }: { active: boolean }) {
+  return (
+    <ServiceCard<{ projects: AiProject[]; keys: AiKey[] }> svc="ai" active={active} description="API key Gemini dan key Google Cloud lain di semua project, lewat Google Cloud API (login gcloud)">
+      {({ projects, keys }) => <AiContent projects={projects} keys={keys} />}
+    </ServiceCard>
+  );
+}
+
+function AiContent({ projects, keys }: { projects: AiProject[]; keys: AiKey[] }) {
+  const gemini = projects.filter((p) => p.gemini);
+  const [project, setProject] = useState(gemini[0]?.id || "");
+  const [name, setName] = useState("");
+  const live = keys.filter((k) => !k.deleted), deleted = keys.filter((k) => k.deleted);
+  const pname = (id: string) => projects.find((p) => p.id === id)?.name || id;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="mx-2 rounded-lg border p-3">
+        <p className="mb-2 text-sm font-medium">Buat API key Gemini</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={project} onChange={(e) => setProject(e.target.value)} className="h-7 w-full min-w-0 rounded-md border bg-background px-2 text-xs sm:w-auto" aria-label="Project">
+            {gemini.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({p.id}){p.billing ? " · berbayar" : " · Free tier"}
+              </option>
+            ))}
+          </select>
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama key, mis. whatif-tts" maxLength={63} className="h-7 min-w-40 flex-1 text-xs sm:w-52 sm:flex-none" />
+          <GpcAction
+            action="ai.create"
+            params={{ project, name }}
+            disabled={!project || !name.trim()}
+            title={`Buat API key "${name}"`}
+            description={`Di ${pname(project)}, hanya untuk Gemini API. Nilai key tampil sekali di output; simpan di tempat aman.`}
+          >
+            Buat key
+          </GpcAction>
+        </div>
+        {!gemini.length && <p className="mt-1 text-xs text-muted-foreground">Belum ada project dengan Gemini API aktif.</p>}
+      </div>
+
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Key</TableHead>
+            <TableHead className="hidden sm:table-cell">Pembatasan</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">7 hari</TableHead>
+            <TableHead className="hidden md:table-cell">Aksi</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {!live.length && <TableEmpty cols={4}>Tidak ada API key</TableEmpty>}
+          {live.map((k) => {
+            const used = Object.keys(k.usage7d?.services || {});
+            const badge = k.unrestricted ? (
+              <Badge variant="destructive">Tanpa pembatasan API</Badge>
+            ) : k.gemini ? (
+              <Badge variant="success">Gemini API</Badge>
+            ) : (
+              <Badge variant="secondary">{k.targets.length} API</Badge>
+            );
+            const usage = k.usage7d ? `${num(k.usage7d.requests)} request${k.usage7d.errors ? ` · ${num(k.usage7d.errors)} error` : ""}` : "—";
+            const actions = (
+              <div className="flex flex-wrap gap-1.5">
+                <GpcAction action="ai.key-string" params={{ project: k.project, uid: k.uid }} readOnly title={`Nilai key · ${k.name}`} description="Jangan bagikan atau simpan key di repo publik.">
+                  Tampilkan key
+                </GpcAction>
+                {k.unrestricted && (
+                  <GpcAction
+                    action="ai.restrict"
+                    params={{ project: k.project, uid: k.uid, services: (used.length ? used : ["generativelanguage.googleapis.com"]).join(",") }}
+                    title={`Batasi key · ${k.name}`}
+                    description={used.length ? `Hanya izinkan API yang dipakai 7 hari terakhir: ${used.join(", ")}.` : "Belum dipakai 7 hari terakhir: dibatasi ke Gemini API. Pastikan key ini memang untuk Gemini."}
+                  >
+                    Batasi
+                  </GpcAction>
+                )}
+                <GpcAction action="ai.delete" params={{ project: k.project, uid: k.uid }} variant="outline-destructive" title={`Hapus key · ${k.name}`} description="Aplikasi yang memakai key ini berhenti bekerja. Bisa dipulihkan dalam 30 hari.">
+                  Hapus
+                </GpcAction>
+              </div>
+            );
+            return (
+              <TableRow key={k.uid}>
+                <TableCell className="min-w-44 align-top">
+                  <p className="font-medium">{k.name || "(tanpa nama)"}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {pname(k.project)} · dibuat {k.created}
+                  </p>
+                  <p className="font-mono text-[11px] break-all text-muted-foreground">{k.uid}</p>
+                  <div className="mt-2 flex flex-col gap-1.5 sm:hidden">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {badge}
+                      <span className="text-xs text-muted-foreground">{usage}</span>
+                    </div>
+                    {actions}
+                  </div>
+                  <div className="mt-2 hidden sm:block md:hidden">{actions}</div>
+                </TableCell>
+                <TableCell className="hidden align-top sm:table-cell">
+                  {badge}
+                  {k.appRestriction && <p className="mt-0.5 text-xs text-muted-foreground">+ {k.appRestriction.replace("KeyRestrictions", "")}</p>}
+                </TableCell>
+                <TableCell className="tabular hidden text-right align-top text-sm sm:table-cell">{usage}</TableCell>
+                <TableCell className="hidden align-top md:table-cell">{actions}</TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+
+      {deleted.length > 0 && (
+        <div className="mx-2 rounded-lg border p-3">
+          <p className="mb-1.5 text-sm font-medium">Terhapus (bisa dipulihkan 30 hari)</p>
+          {deleted.map((k) => (
+            <div key={k.uid} className="flex flex-wrap items-center gap-2 py-1 text-sm">
+              <span>{k.name}</span>
+              <span className="text-xs text-muted-foreground">
+                {pname(k.project)} · dihapus {k.deleted}
+              </span>
+              <GpcAction action="ai.restore" params={{ project: k.project, uid: k.uid }} title={`Pulihkan key · ${k.name}`}>
+                Pulihkan
+              </GpcAction>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Project</TableHead>
+            <TableHead>Gemini API</TableHead>
+            <TableHead className="hidden sm:table-cell">Billing</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {projects.map((p) => (
+            <TableRow key={p.id}>
+              <TableCell className="align-top">
+                <p className="text-sm font-medium">{p.name}</p>
+                <p className="font-mono text-[11px] text-muted-foreground">{p.id}</p>
+                <p className="text-xs text-muted-foreground sm:hidden">
+                  {p.billing == null ? "billing ?" : p.billing ? "billing aktif" : "tanpa billing"} · {p.keys ?? "?"} key
+                </p>
+              </TableCell>
+              <TableCell className="align-top">
+                <Badge variant={p.gemini ? "success" : "outline"}>{p.gemini ? (p.billing ? "Aktif · berbayar" : "Aktif · Free tier") : "Tidak aktif"}</Badge>
+              </TableCell>
+              <TableCell className="hidden align-top text-sm sm:table-cell">
+                {p.billing == null ? "?" : p.billing ? "Aktif" : "Tidak"} · {p.keys ?? "?"} key
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
 const SUBTABS: SubTabDef<Svc>[] = [
   { id: "play", label: "Play Console", icon: Smartphone, Page: PlayPage },
   { id: "admob", label: "AdMob", icon: Megaphone, Page: AdmobPage },
   { id: "adsense", label: "AdSense", icon: Banknote, Page: AdsensePage },
   { id: "search", label: "Search Console", icon: Search, Page: SearchPage },
   { id: "meta", label: "Meta", icon: Boxes, Page: MetaPage },
+  { id: "ai", label: "AI Studio", icon: KeyRound, Page: AiPage },
 ];
 
 /** Konsol Google & Meta: status semua layanan yang diotomasi gpc-cli (read-only). */
