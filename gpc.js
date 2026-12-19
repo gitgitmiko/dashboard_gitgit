@@ -59,7 +59,11 @@ const READ = {
   },
   // Gemini / AI Studio keys through the Google Cloud APIs (gcloud login, no browser)
   async ai(step) {
-    return { projects: await step("aistudio projects", ["aistudio", "projects"]), keys: await step("aistudio keys", ["aistudio", "keys"]) };
+    return {
+      projects: await step("aistudio projects", ["aistudio", "projects"]),
+      keys: await step("aistudio keys", ["aistudio", "keys"]),
+      usage: await step("aistudio usage", ["aistudio", "usage", "--days", "30"]).catch((e) => ({ error: e.message })),
+    };
   },
 };
 

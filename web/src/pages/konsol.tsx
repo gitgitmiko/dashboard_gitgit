@@ -504,13 +504,73 @@ type AiKey = {
   unrestricted: boolean;
   usage7d: { requests: number; errors: number; services: Record<string, number> } | null;
 };
+type AiUsage = { project: string; name: string; gemini: boolean; days: number; reportUrl: string | null; error?: string; models: { model: string; input: number; output: number }[] };
 const num = (n: number) => n.toLocaleString("id-ID");
 
 function AiPage({ active }: { active: boolean }) {
   return (
-    <ServiceCard<{ projects: AiProject[]; keys: AiKey[] }> svc="ai" active={active} description="API key Gemini dan key Google Cloud lain di semua project, lewat Google Cloud API (login gcloud)">
-      {({ projects, keys }) => <AiContent projects={projects} keys={keys} />}
+    <ServiceCard<{ projects: AiProject[]; keys: AiKey[]; usage?: AiUsage[] | { error: string } }> svc="ai" active={active} description="API key Gemini dan key Google Cloud lain di semua project, lewat Google Cloud API (login gcloud)">
+      {({ projects, keys, usage }) => (
+        <>
+          <AiUsageCard usage={usage} />
+          <AiContent projects={projects} keys={keys} />
+        </>
+      )}
     </ServiceCard>
+  );
+}
+
+/** Token Gemini per model untuk project yang billing-nya aktif (Cloud Monitoring); biaya rupiah/dolar ada di laporan Cloud Billing. */
+function AiUsageCard({ usage }: { usage?: AiUsage[] | { error: string } }) {
+  if (!usage) return null;
+  if (!Array.isArray(usage)) return <ErrText>{`Pemakaian Gemini tidak terbaca: ${usage.error}`}</ErrText>;
+  return (
+    <div className="mx-2 mb-4 rounded-lg border p-3">
+      <p className="text-sm font-medium">Pemakaian Gemini · project dengan billing aktif · {usage[0]?.days ?? 30} hari terakhir</p>
+      <p className="mb-2 text-xs text-muted-foreground">Jumlah token dari Cloud Monitoring. Biaya dalam rupiah/dolar ada di laporan Cloud Billing (link per project).</p>
+      {!usage.length && <p className="text-sm text-muted-foreground">Tidak ada project dengan billing aktif.</p>}
+      {usage.map((p) => {
+        const total = p.models.reduce((t, m) => ({ input: t.input + m.input, output: t.output + m.output }), { input: 0, output: 0 });
+        return (
+          <div key={p.project} className="border-t py-2 first:border-t-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium">
+                {p.name} <span className="font-mono text-[11px] font-normal text-muted-foreground">{p.project}</span>
+              </p>
+              <ExtLink href={p.reportUrl}>Laporan biaya</ExtLink>
+            </div>
+            {!p.gemini && <p className="text-xs text-muted-foreground">Gemini API tidak aktif</p>}
+            {p.error && <ErrText>{p.error}</ErrText>}
+            {p.gemini && !p.error && !p.models.length && <p className="text-xs text-muted-foreground">Belum ada pemakaian Gemini</p>}
+            {p.models.length > 0 && (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Model</TableHead>
+                    <TableHead className="text-right">Input</TableHead>
+                    <TableHead className="text-right">Output</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {p.models.map((m) => (
+                    <TableRow key={m.model}>
+                      <TableCell className="font-mono text-xs">{m.model}</TableCell>
+                      <TableCell className="tabular text-right text-sm">{num(m.input)}</TableCell>
+                      <TableCell className="tabular text-right text-sm">{num(m.output)}</TableCell>
+                    </TableRow>
+                  ))}
+                  <TableRow>
+                    <TableCell className="text-xs font-medium">Total token</TableCell>
+                    <TableCell className="tabular text-right text-sm font-medium">{num(total.input)}</TableCell>
+                    <TableCell className="tabular text-right text-sm font-medium">{num(total.output)}</TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
