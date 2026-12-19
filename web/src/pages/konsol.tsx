@@ -126,7 +126,7 @@ function PlayPage({ active }: { active: boolean }) {
           <TableHeader>
             <TableRow>
               <TableHead>App</TableHead>
-              <TableHead>Perubahan</TableHead>
+              <TableHead className="hidden sm:table-cell">Perubahan</TableHead>
               <TableHead className="hidden md:table-cell">Policy issue</TableHead>
               <TableHead className="hidden lg:table-cell">Setup</TableHead>
             </TableRow>
@@ -134,7 +134,6 @@ function PlayPage({ active }: { active: boolean }) {
           <TableBody>
             {!apps.length && <TableEmpty cols={4}>Tidak ada app</TableEmpty>}
             {apps.map((a) => {
-              const pending = Object.entries(a.sections || {}).filter(([, v]) => v.length);
               const todo = (a.setup?.sections || []).filter((s) => s.todo.length);
               return (
                 <TableRow key={a.pkg}>
@@ -146,31 +145,17 @@ function PlayPage({ active }: { active: boolean }) {
                     </p>
                     <ExtLink href={`https://play.google.com/store/apps/details?id=${a.pkg}`}>Play Store</ExtLink>
                     <ErrText>{a.error}</ErrText>
-                  </TableCell>
-                  <TableCell className="align-top">
-                    {!pending.length && <Badge variant="success">Tidak ada yang tertunda</Badge>}
-                    {pending.map(([k, v]) => (
-                      <div key={k} className="mb-1.5">
-                        <Badge variant={k === "Changes rejected" ? "destructive" : k === "Changes ready to publish" ? "warning" : "secondary"}>{SECTION_LABEL[k] || k}</Badge>
-                        <p className="mt-0.5 max-w-72 text-xs text-muted-foreground">{v.slice(0, 4).join(" · ")}</p>
+                    {/* phones: only this column is shown, so the rest of the row comes under the app */}
+                    <div className="mt-2 flex flex-col gap-1.5 sm:hidden">
+                      <PlayChanges a={a} />
+                      <div className="flex flex-wrap gap-1.5">
+                        <Badge variant={a.issues.length ? "destructive" : "success"}>{a.issues.length ? `${a.issues.length} policy issue` : "Tanpa policy issue"}</Badge>
+                        <Badge variant={todo.length ? "warning" : "success"}>{todo.length ? `Setup: ${todo.map((t) => t.name).join(", ")}` : "Setup lengkap"}</Badge>
                       </div>
-                    ))}
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      <GpcAction action="play.publish" params={{ pkg: a.pkg }} disabled={!a.publishBtn} title={`Publish perubahan · ${a.name}`} description={a.publishBtn ? `Menekan "${a.publishBtn}" di Publishing overview.` : "Tidak ada perubahan yang siap dipublish."}>
-                        Publish
-                      </GpcAction>
-                      <GpcAction action="play.send-review" params={{ pkg: a.pkg }} disabled={!a.sendBtn} title={`Kirim review · ${a.name}`} description={a.sendBtn ? `Menekan "${a.sendBtn}".` : "Tidak ada perubahan yang menunggu dikirim."}>
-                        Kirim review
-                      </GpcAction>
-                      <GpcAction
-                        action="play.managed"
-                        params={{ pkg: a.pkg, value: a.managed === "on" ? "off" : "on" }}
-                        title={`Managed publishing ${a.managed === "on" ? "off" : "on"} · ${a.name}`}
-                        description={a.managed === "on" ? "Off: perubahan yang disetujui Google langsung dipublish otomatis." : "On: perubahan yang disetujui menunggu Anda menekan Publish."}
-                      >
-                        Managed {a.managed === "on" ? "off" : "on"}
-                      </GpcAction>
                     </div>
+                  </TableCell>
+                  <TableCell className="hidden align-top sm:table-cell">
+                    <PlayChanges a={a} />
                   </TableCell>
                   <TableCell className="hidden max-w-80 align-top md:table-cell">
                     {!a.issues.length ? (
@@ -212,6 +197,37 @@ function PlayPage({ active }: { active: boolean }) {
   );
 }
 
+function PlayChanges({ a }: { a: PlayApp }) {
+  const pending = Object.entries(a.sections || {}).filter(([, v]) => v.length);
+  return (
+    <div>
+      {!pending.length && <Badge variant="success">Tidak ada yang tertunda</Badge>}
+      {pending.map(([k, v]) => (
+        <div key={k} className="mb-1.5">
+          <Badge variant={k === "Changes rejected" ? "destructive" : k === "Changes ready to publish" ? "warning" : "secondary"}>{SECTION_LABEL[k] || k}</Badge>
+          <p className="mt-0.5 max-w-72 text-xs text-muted-foreground">{v.slice(0, 4).join(" · ")}</p>
+        </div>
+      ))}
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <GpcAction action="play.publish" params={{ pkg: a.pkg }} disabled={!a.publishBtn} title={`Publish perubahan · ${a.name}`} description={a.publishBtn ? `Menekan "${a.publishBtn}" di Publishing overview.` : "Tidak ada perubahan yang siap dipublish."}>
+          Publish
+        </GpcAction>
+        <GpcAction action="play.send-review" params={{ pkg: a.pkg }} disabled={!a.sendBtn} title={`Kirim review · ${a.name}`} description={a.sendBtn ? `Menekan "${a.sendBtn}".` : "Tidak ada perubahan yang menunggu dikirim."}>
+          Kirim review
+        </GpcAction>
+        <GpcAction
+          action="play.managed"
+          params={{ pkg: a.pkg, value: a.managed === "on" ? "off" : "on" }}
+          title={`Managed publishing ${a.managed === "on" ? "off" : "on"} · ${a.name}`}
+          description={a.managed === "on" ? "Off: perubahan yang disetujui Google langsung dipublish otomatis." : "On: perubahan yang disetujui menunggu Anda menekan Publish."}
+        >
+          Managed {a.managed === "on" ? "off" : "on"}
+        </GpcAction>
+      </div>
+    </div>
+  );
+}
+
 function AdmobPage({ active }: { active: boolean }) {
   return (
     <ServiceCard<AdmobApp[]> svc="admob" active={active} description="App AdMob dan ad unit-nya">
@@ -220,8 +236,8 @@ function AdmobPage({ active }: { active: boolean }) {
           <TableHeader>
             <TableRow>
               <TableHead>App</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Ad unit</TableHead>
+              <TableHead className="hidden sm:table-cell">Status</TableHead>
+              <TableHead className="hidden sm:table-cell">Ad unit</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -232,20 +248,18 @@ function AdmobPage({ active }: { active: boolean }) {
                   <p className="font-medium">{a.name}</p>
                   <p className="text-xs text-muted-foreground">{a.pkg || "tidak terhubung ke Play"}</p>
                   <p className="font-mono text-xs break-all text-muted-foreground">{a.appId}</p>
+                  <div className="mt-2 flex flex-col gap-1.5 sm:hidden">
+                    <Badge variant={/Ready|enabled/i.test(a.status) ? "success" : "warning"} className="whitespace-normal">
+                      {a.status}
+                    </Badge>
+                    <AdmobUnits a={a} />
+                  </div>
                 </TableCell>
-                <TableCell className="align-top">
+                <TableCell className="hidden align-top sm:table-cell">
                   <Badge variant={/Ready|enabled/i.test(a.status) ? "success" : "warning"}>{a.status}</Badge>
                 </TableCell>
-                <TableCell className="align-top">
-                  {(a.unitList || []).map((u) => (
-                    <div key={u.unitId} className="mb-1">
-                      <p className="text-sm">
-                        {u.name} <span className="text-xs text-muted-foreground">· {u.format}</span>
-                      </p>
-                      <p className="font-mono text-xs break-all text-muted-foreground">{u.unitId}</p>
-                    </div>
-                  ))}
-                  {!a.unitList?.length && <span className="text-sm text-muted-foreground">{a.units} unit</span>}
+                <TableCell className="hidden align-top sm:table-cell">
+                  <AdmobUnits a={a} />
                 </TableCell>
               </TableRow>
             ))}
@@ -253,6 +267,22 @@ function AdmobPage({ active }: { active: boolean }) {
         </Table>
       )}
     </ServiceCard>
+  );
+}
+
+function AdmobUnits({ a }: { a: AdmobApp }) {
+  return (
+    <div>
+      {(a.unitList || []).map((u) => (
+        <div key={u.unitId} className="mb-1">
+          <p className="text-sm">
+            {u.name} <span className="text-xs text-muted-foreground">· {u.format}</span>
+          </p>
+          <p className="font-mono text-xs break-all text-muted-foreground">{u.unitId}</p>
+        </div>
+      ))}
+      {!a.unitList?.length && <span className="text-sm text-muted-foreground">{a.units} unit</span>}
+    </div>
   );
 }
 
@@ -267,12 +297,12 @@ function AdsensePage({ active }: { active: boolean }) {
               <TableHead>Status</TableHead>
               <TableHead className="hidden sm:table-cell">ads.txt</TableHead>
               <TableHead className="hidden md:table-cell">Auto ads · Auto optimize</TableHead>
-              <TableHead>Aksi</TableHead>
+              <TableHead className="hidden sm:table-cell">Aksi</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {!sites.length && <TableEmpty cols={5}>Tidak ada situs</TableEmpty>}
-            {sites.map((s) => (
+            {sites.map((s) => [
               <TableRow key={s.site}>
                 <TableCell className="align-top">
                   <ExtLink href={`https://${s.site}`} className="text-sm">
@@ -290,33 +320,45 @@ function AdsensePage({ active }: { active: boolean }) {
                 <TableCell className="hidden align-top text-sm md:table-cell">
                   {s.autoAds} · {s.autoOptimise}
                 </TableCell>
-                <TableCell className="align-top">
-                  <div className="flex flex-wrap gap-1.5">
-                    <GpcAction action="adsense.check" params={{ domain: s.site }} readOnly title={`Cek kode AdSense · ${s.site}`} description="Membuka situs seperti browser, Googlebot dan crawler AdSense: kode iklan, CSP, ads.txt.">
-                      Cek situs
-                    </GpcAction>
-                    <GpcAction action="adsense.verify" params={{ domain: s.site }} title={`Verifikasi kepemilikan · ${s.site}`} description="Menekan Verify di AdSense (metode: kode AdSense di halaman).">
-                      Verifikasi
-                    </GpcAction>
-                    <GpcAction action="adsense.request-review" params={{ domain: s.site }} title={`Minta peninjauan · ${s.site}`} description="Mengirim situs untuk ditinjau AdSense.">
-                      Minta review
-                    </GpcAction>
-                    <GpcAction
-                      action="adsense.auto-optimize"
-                      params={{ domain: s.site, value: /on/i.test(s.autoOptimise) ? "off" : "on" }}
-                      title={`Auto optimize ${/on/i.test(s.autoOptimise) ? "off" : "on"} · ${s.site}`}
-                      description="Eksperimen format iklan otomatis dari AdSense."
-                    >
-                      Auto optimize {/on/i.test(s.autoOptimise) ? "off" : "on"}
-                    </GpcAction>
-                  </div>
+                <TableCell className="hidden align-top sm:table-cell">
+                  <AdsenseActions s={s} />
                 </TableCell>
-              </TableRow>
-            ))}
+              </TableRow>,
+              // phones: the buttons get a full-width row of their own instead of a squeezed column
+              <TableRow key={`${s.site}-actions`} className="sm:hidden">
+                <TableCell colSpan={2} className="pt-0">
+                  <AdsenseActions s={s} />
+                </TableCell>
+              </TableRow>,
+            ])}
           </TableBody>
         </Table>
       )}
     </ServiceCard>
+  );
+}
+
+function AdsenseActions({ s }: { s: AdsenseSite }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      <GpcAction action="adsense.check" params={{ domain: s.site }} readOnly title={`Cek kode AdSense · ${s.site}`} description="Membuka situs seperti browser, Googlebot dan crawler AdSense: kode iklan, CSP, ads.txt.">
+        Cek situs
+      </GpcAction>
+      <GpcAction action="adsense.verify" params={{ domain: s.site }} title={`Verifikasi kepemilikan · ${s.site}`} description="Menekan Verify di AdSense (metode: meta tag google-adsense-account).">
+        Verifikasi
+      </GpcAction>
+      <GpcAction action="adsense.request-review" params={{ domain: s.site }} title={`Minta peninjauan · ${s.site}`} description="Mengirim situs untuk ditinjau AdSense.">
+        Minta review
+      </GpcAction>
+      <GpcAction
+        action="adsense.auto-optimize"
+        params={{ domain: s.site, value: /on/i.test(s.autoOptimise) ? "off" : "on" }}
+        title={`Auto optimize ${/on/i.test(s.autoOptimise) ? "off" : "on"} · ${s.site}`}
+        description="Eksperimen format iklan otomatis dari AdSense."
+      >
+        Auto optimize {/on/i.test(s.autoOptimise) ? "off" : "on"}
+      </GpcAction>
+    </div>
   );
 }
 
@@ -327,7 +369,7 @@ function SearchPage({ active }: { active: boolean }) {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Properti</TableHead>
+              <TableHead className="hidden sm:table-cell">Properti</TableHead>
               <TableHead>Sitemap</TableHead>
             </TableRow>
           </TableHeader>
@@ -335,11 +377,14 @@ function SearchPage({ active }: { active: boolean }) {
             {!sites.length && <TableEmpty cols={2}>Tidak ada properti</TableEmpty>}
             {sites.map((s) => (
               <TableRow key={s.property}>
-                <TableCell className="min-w-40 align-top">
+                <TableCell className="hidden min-w-40 align-top sm:table-cell">
                   <p className="font-medium break-all">{s.property}</p>
                   <p className="text-xs text-muted-foreground">{s.type === "domain" ? "Domain" : "URL prefix"}</p>
                 </TableCell>
                 <TableCell className="align-top">
+                  <p className="mb-1.5 font-medium break-all sm:hidden">
+                    {s.property} <span className="text-xs font-normal text-muted-foreground">· {s.type === "domain" ? "Domain" : "URL prefix"}</span>
+                  </p>
                   {!Array.isArray(s.sitemaps) ? (
                     <ErrText>{s.sitemaps?.error || "—"}</ErrText>
                   ) : !s.sitemaps.length ? (
@@ -402,7 +447,7 @@ function MetaPage({ active }: { active: boolean }) {
           <TableHeader>
             <TableRow>
               <TableHead>App</TableHead>
-              <TableHead>App ID</TableHead>
+              <TableHead className="hidden sm:table-cell">App ID</TableHead>
               <TableHead>Mode</TableHead>
             </TableRow>
           </TableHeader>
@@ -414,8 +459,9 @@ function MetaPage({ active }: { active: boolean }) {
                   <ExtLink href={`https://developers.facebook.com/apps/${a.id}/dashboard/`} className="text-sm">
                     {a.name}
                   </ExtLink>
+                  <p className="font-mono text-xs font-normal text-muted-foreground sm:hidden">{a.id}</p>
                 </TableCell>
-                <TableCell className="align-top font-mono text-xs">{a.id}</TableCell>
+                <TableCell className="hidden align-top font-mono text-xs sm:table-cell">{a.id}</TableCell>
                 <TableCell className="align-top">
                   <Badge variant={/Live|Published/i.test(a.mode) ? "success" : "secondary"}>{a.mode}</Badge>
                   <div className="mt-1.5">

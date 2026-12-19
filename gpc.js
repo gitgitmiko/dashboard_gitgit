@@ -93,16 +93,17 @@ export const ACTIONS = {
     label: (p) => `Managed publishing ${p.value} · ${p.pkg}`,
     check: (p, c) => ["managed", pick(p.value, ["on", "off"], "nilai"), inList(p.pkg, pkgs(c), "package")],
   },
+  // shortcut: default meta tag, how gitgitdev.my.id proves ownership; pass params.method for a site that uses code or ads.txt
   "adsense.check": {
     svc: "adsense",
     readOnly: true,
     label: (p) => `Cek kepemilikan ${p.domain}`,
-    check: (p, c) => ["adsense", "check", inList(p.domain, domains(c), "situs"), "--method", pick(p.method || "code", ["code", "meta", "ads-txt"], "metode")],
+    check: (p, c) => ["adsense", "check", inList(p.domain, domains(c), "situs"), "--method", pick(p.method || "meta", ["code", "meta", "ads-txt"], "metode")],
   },
   "adsense.verify": {
     svc: "adsense",
     label: (p) => `Verifikasi ${p.domain}`,
-    check: (p, c) => ["adsense", "verify", inList(p.domain, domains(c), "situs"), "--method", pick(p.method || "code", ["code", "meta", "ads-txt"], "metode")],
+    check: (p, c) => ["adsense", "verify", inList(p.domain, domains(c), "situs"), "--method", pick(p.method || "meta", ["code", "meta", "ads-txt"], "metode")],
   },
   "adsense.request-review": { svc: "adsense", label: (p) => `Minta peninjauan ${p.domain}`, check: (p, c) => ["adsense", "request-review", inList(p.domain, domains(c), "situs")] },
   "adsense.auto-optimize": {
