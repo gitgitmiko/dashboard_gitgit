@@ -3,8 +3,10 @@
 // gpc-cli drives one signed-in Chrome profile, so every read runs through one queue, one command at a time. Results
 // are kept on disk per service; a read is started on demand, or by itself when the data is older than STALE.
 import { execFile, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
+import net from "node:net";
 import { join } from "node:path";
 
 const HOME = homedir();
@@ -117,6 +119,9 @@ export const ACTIONS = {
     label: (p) => `App ${p.id} ${p.value === "on" ? "Live" : "Development"}`,
     check: (p, c) => ["meta", "live", inList(p.id, metaIds(c), "App ID"), pick(p.value, ["on", "off"], "nilai")],
   },
+  // Sign in again: Chrome on a virtual display, shown in the dashboard through noVNC (see startLogin)
+  "login.google": { svc: null, login: "google", label: () => "Login ulang Google (Play Console, AdMob, AdSense, Search Console)", check: () => ["login"] },
+  "login.facebook": { svc: null, login: "facebook", label: () => "Login ulang Facebook (Meta for Developers)", check: () => ["login", "facebook"] },
   // Graph API, no browser: queued anyway so two posts never overlap
   "fb.reels": { svc: null, label: () => "Posting 1 Reel Andai Kereta sekarang", check: () => ["fb", "reels", "--page", process.env.FB_REELS_PAGE || "Andai Kereta", "--max", "1"] },
 };
@@ -137,7 +142,7 @@ export async function runAction({ action, params = {}, dry = false, user = "" })
   const c = {};
   for (const svc of SERVICES) c[svc] = await cached(svc);
   const args = def.check(params, c);
-  const job = { id: String(++seq), action, label: def.label(params), dry: !!dry && !def.readOnly, readOnly: !!def.readOnly, status: "queued", lines: [], at: new Date().toISOString(), user };
+  const job = { id: String(++seq), action, label: def.label(params), dry: !!dry && !def.readOnly && !def.login, readOnly: !!def.readOnly, status: "queued", lines: [], at: new Date().toISOString(), user };
   jobs.set(job.id, job);
   while (jobs.size > 30) jobs.delete(jobs.keys().next().value);
   job.args = job.dry ? [...args, "--dry-run"] : args;
@@ -150,8 +155,11 @@ function execJob(job, def) {
   return new Promise((resolve) => {
     const node = [process.execPath, join(GPC_DIR, "gpc-cli.js"), ...job.args];
     const [cmd, ...argv] = def.xvfb && !process.env.DISPLAY ? ["xvfb-run", "-a", ...node] : node;
-    const p = spawn(cmd, argv, { cwd: GPC_DIR, env: { ...process.env, PATH: `${join(HOME, "game-toolchain", "bin")}:${process.env.PATH}` } });
-    const timer = setTimeout(() => p.kill("SIGTERM"), 15 * 60000);
+    const env = { ...process.env, PATH: `${join(HOME, "game-toolchain", "bin")}:${process.env.PATH}` };
+    if (job.vnc) env.DISPLAY = job.vnc.display;
+    const p = spawn(cmd, argv, { cwd: GPC_DIR, env });
+    job.child = p;
+    const timer = setTimeout(() => (job.vnc ? finishLogin(job.id) : p.kill("SIGTERM")), (job.vnc ? 20 : 15) * 60000);
     let rest = "";
     const add = (chunk) => {
       const parts = (rest + chunk).split("\n");
@@ -175,7 +183,11 @@ async function runJob(job) {
   state.job = job.id;
   job.status = "running";
   job.startedAt = new Date().toISOString();
-  const code = await execJob(job, def);
+  const display = def.login ? await startDisplay(job) : null;
+  let code = display ? await execJob(job, def) : def.login ? 1 : await execJob(job, def);
+  if (display) display.stop();
+  if (def.login && code === 0 && job.lines.some((l) => /Not signed in/i.test(l))) code = 1;
+  if (def.login) job.vnc = null;
   job.exit = code;
   job.status = code === 0 ? "done" : "failed";
   if (code === 3) job.lines.push("Sesi habis: login ulang (./run.sh login atau ./run.sh login facebook)");
@@ -186,12 +198,72 @@ async function runJob(job) {
     await appendFile(AUDIT, JSON.stringify({ at: job.finishedAt, user: job.user, action: job.action, label: job.label, args: job.args, exit: code, tail: job.lines.slice(-5) }) + "\n");
     if (code === 0) {
       for (const fn of onDone) await Promise.resolve(fn(job)).catch(() => {});
-      if (def.svc && !state.queue.some((q) => q.read === def.svc)) state.queue.push({ read: def.svc }); // show the result
+      // show the result: the service of the action, or every service of the account that just signed in
+      const reread = def.login === "google" ? ["play", "admob", "adsense", "search"] : def.login === "facebook" ? ["meta"] : def.svc ? [def.svc] : [];
+      for (const svc of reread) if (!state.queue.some((q) => q.read === svc)) state.queue.push({ read: svc });
     }
   }
 }
 
-const publicJob = (j) => ({ id: j.id, action: j.action, label: j.label, dry: j.dry, readOnly: j.readOnly, status: j.status, at: j.at, startedAt: j.startedAt, finishedAt: j.finishedAt, exit: j.exit, user: j.user, lines: j.lines });
+const publicJob = (j) => ({ id: j.id, action: j.action, label: j.label, dry: j.dry, readOnly: j.readOnly, status: j.status, at: j.at, startedAt: j.startedAt, finishedAt: j.finishedAt, exit: j.exit, user: j.user, lines: j.lines, vnc: j.vnc ? { password: j.vnc.password } : null });
+
+// ---------------------------------------------------------------- login display
+// Xvfb + x11vnc (localhost only, random password) for one login; the dashboard proxies the VNC port to noVNC over
+// its own authenticated WebSocket (vncPort), so nothing new is reachable from the network.
+const DISPLAY_NO = Number(process.env.GPC_LOGIN_DISPLAY || 91);
+let currentVnc = null;
+
+export function vncPort() {
+  return currentVnc?.port || null;
+}
+
+function waitPort(port, ms) {
+  return new Promise((resolve) => {
+    const end = Date.now() + ms;
+    const tryOnce = () => {
+      const sock = net.connect(port, "127.0.0.1", () => (sock.destroy(), resolve(true)));
+      sock.on("error", () => (Date.now() > end ? resolve(false) : setTimeout(tryOnce, 300)));
+    };
+    tryOnce();
+  });
+}
+
+async function startDisplay(job) {
+  const display = `:${DISPLAY_NO}`, port = 5900 + DISPLAY_NO, password = randomBytes(6).toString("hex");
+  const xvfb = spawn("Xvfb", [display, "-screen", "0", "1280x900x24", "-nolisten", "tcp"], { stdio: "ignore" });
+  await new Promise((r) => setTimeout(r, 800));
+  const vnc = spawn("x11vnc", ["-display", display, "-localhost", "-rfbport", String(port), "-passwd", password, "-forever", "-shared", "-quiet"], { stdio: "ignore" });
+  const stop = () => {
+    for (const p of [vnc, xvfb]) p.kill("SIGTERM");
+    if (currentVnc?.port === port) currentVnc = null;
+  };
+  if (!(await waitPort(port, 8000))) {
+    stop();
+    job.lines.push("Layar virtual (Xvfb/x11vnc) tidak bisa dijalankan");
+    return null;
+  }
+  job.vnc = { display, port, password };
+  currentVnc = { port };
+  job.lines.push("Browser login siap: masuk di jendela di atas, lalu tekan Selesai.");
+  return { stop };
+}
+
+/** "Selesai": close the login Chrome window (gpc-cli login then checks the session headless and exits). */
+export function finishLogin(id) {
+  const j = jobs.get(String(id));
+  if (!j || !j.vnc || !j.child) throw Object.assign(new Error("tidak ada login yang sedang berjalan"), { status: 409 });
+  // gpc-cli login spawns Chrome directly: its main process is a child of the node process
+  execFile("pgrep", ["-P", String(j.child.pid)], (err, out) => {
+    for (const pid of String(out || "").split(/\s+/).filter(Boolean)) {
+      try {
+        process.kill(Number(pid), "SIGTERM");
+      } catch {
+        /* already gone */
+      }
+    }
+  });
+  return publicJob(j);
+}
 
 export function getJob(id) {
   const j = jobs.get(String(id));

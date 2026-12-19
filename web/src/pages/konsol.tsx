@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Banknote, Megaphone, Search, Smartphone, Boxes } from "lucide-react";
 import { ErrText, ExtLink } from "@/components/automation";
-import { GpcAction, JobList, type GpcJob } from "@/components/gpc-action";
+import { GpcAction, GpcLogin, JobList, type GpcJob } from "@/components/gpc-action";
 import { Input } from "@/components/ui/input";
 import { ErrorNote, RefreshButton } from "@/components/common";
 import { SubTabs, type SubTabDef } from "@/components/subtabs";
@@ -43,8 +43,8 @@ type Gpc = {
 };
 
 const LABEL: Record<Svc, string> = { play: "Play Console", admob: "AdMob", adsense: "AdSense", search: "Search Console", meta: "Meta for Developers" };
-// login command per service when its session expired (until the login button of the next stage exists)
-const LOGIN: Record<Svc, string> = { play: "./run.sh login", admob: "./run.sh login", adsense: "./run.sh login", search: "./run.sh login", meta: "./run.sh login facebook" };
+// which account each service signs in with (one Google account for the four Google products)
+const SITE: Record<Svc, "google" | "facebook"> = { play: "google", admob: "google", adsense: "google", search: "google", meta: "facebook" };
 
 function useGpc(active: boolean) {
   return useQuery({
@@ -84,14 +84,17 @@ function ServiceCard<T>({ svc, active, children, description }: { svc: Svc; acti
               </p>
             )}
           </div>
-          <CardAction>
+          <CardAction className="flex items-center gap-2">
+            <GpcLogin site={SITE[svc]} variant={e?.expired ? "outline-destructive" : "outline"}>
+              Login {SITE[svc] === "google" ? "Google" : "Facebook"}
+            </GpcLogin>
             <RefreshButton busy={running || queued || refresh.isPending} onClick={() => refresh.mutate()} />
           </CardAction>
         </CardHeader>
         {e?.error && (
           <CardContent>
             <ErrText>
-              {e.expired ? `Sesi habis: login ulang lewat Terminal dengan ${LOGIN[svc]} (${e.error})` : `Gagal dibaca ${fmtShort(e.errorAt)}: ${e.error}`}
+              {e.expired ? `Sesi ${SITE[svc] === "google" ? "Google" : "Facebook"} habis: tekan Login ${SITE[svc] === "google" ? "Google" : "Facebook"} di atas (${e.error})` : `Gagal dibaca ${fmtShort(e.errorAt)}: ${e.error}`}
               {e.data ? " · data di bawah dari pembacaan terakhir yang berhasil" : ""}
             </ErrText>
           </CardContent>

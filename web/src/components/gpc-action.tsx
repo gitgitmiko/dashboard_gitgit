@@ -4,7 +4,7 @@ import { ErrorNote, LogView } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { api, postJson } from "@/lib/api";
+import { api, BASE, postJson } from "@/lib/api";
 
 export type GpcJob = {
   id: string;
@@ -153,5 +153,88 @@ export function JobList({ jobs, prefix }: { jobs: (Omit<GpcJob, "lines"> & { las
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * Login ulang Google atau Facebook: Chrome di layar virtual server, tampil di sini lewat noVNC. Anda yang mengetik
+ * password dan 2FA; "Selesai" menutup Chrome, lalu gpc-cli memeriksa sesinya.
+ */
+export function GpcLogin({ site, children, variant = "outline" }: { site: "google" | "facebook"; children: ReactNode; variant?: "outline" | "secondary" | "outline-destructive" }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [err, setErr] = useState("");
+  const job = useQuery({
+    queryKey: ["gpc-job", jobId],
+    queryFn: () => api<{ job: GpcJob & { vnc: { password: string } | null } }>(`/api/gpc/jobs/${jobId}`).then((r) => r.job),
+    enabled: !!jobId && open,
+    refetchInterval: (q) => (q.state.data && ["done", "failed"].includes(q.state.data.status) ? false : 1500),
+  });
+  const j = job.data;
+  const finished = !!j && ["done", "failed"].includes(j.status);
+  const base = BASE.replace(/^\//, "");
+  const src = j?.vnc ? `${BASE}/novnc/vnc_lite.html?path=${encodeURIComponent(`${base}/ws/vnc`)}&password=${j.vnc.password}&scale=true&autoconnect=true` : null;
+
+  async function start() {
+    setOpen(true);
+    setErr("");
+    setJobId(null);
+    try {
+      const r = await postJson<{ job: GpcJob }>("/api/gpc/action", { action: `login.${site}`, params: {} });
+      setJobId(r.job.id);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+  async function finish() {
+    try {
+      await postJson("/api/gpc/login/finish", { id: jobId });
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+  function close() {
+    setOpen(false);
+    qc.invalidateQueries({ queryKey: ["gpc"] });
+  }
+
+  return (
+    <>
+      <Button size="xs" variant={variant} onClick={start}>
+        {children}
+      </Button>
+      <Dialog open={open} onOpenChange={(o) => !o && (j?.vnc ? undefined : close())}>
+        <DialogContent className="max-w-[min(96vw,1340px)]">
+          <DialogHeader>
+            <DialogTitle>Login ulang {site === "google" ? "Google" : "Facebook"}</DialogTitle>
+            <DialogDescription>
+              Ketik email, password dan 2FA sendiri di jendela di bawah sampai halaman {site === "google" ? "Play Console" : "My Apps"} terbuka, lalu tekan
+              Selesai. Sesi disimpan di Chrome profile gpc-cli di server.
+            </DialogDescription>
+          </DialogHeader>
+          <ErrorNote>{err || job.error?.message}</ErrorNote>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            {j && <JobBadge status={j.status} />}
+            {j?.status === "queued" && "Menunggu perintah gpc-cli lain selesai…"}
+            {j?.status === "running" && !src && "Menyiapkan browser…"}
+            {finished && (j?.status === "done" ? "Sesi tersimpan, data layanan dibaca ulang." : "Login belum berhasil, lihat output.")}
+          </div>
+          {src && !finished && <iframe src={src} title="Browser login" className="h-[62vh] w-full rounded-md border bg-black" />}
+          {(finished || !src) && <LogView lines={j?.lines || []} tone={tone} empty="Menunggu output…" className="max-h-[40vh] min-h-24" />}
+          <DialogFooter>
+            {j?.vnc && !finished ? (
+              <Button variant="default" onClick={finish}>
+                Selesai, saya sudah login
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={close}>
+                Tutup
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

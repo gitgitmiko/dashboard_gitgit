@@ -22,7 +22,8 @@ import { appIcon, appsStatus, deleteAnnouncement, draftAnnouncement, postAnnounc
 import { automationStatus } from "./cron.js";
 import { IDEAS, whatifPerformance } from "./ideas.js";
 import { clearReelsCache, facebookReels } from "./facebook.js";
-import { afterAction as gpcAfterAction, getJob as gpcJob, overview as gpcOverview, refresh as gpcRefresh, runAction as gpcAction } from "./gpc.js";
+import { afterAction as gpcAfterAction, finishLogin as gpcFinishLogin, getJob as gpcJob, overview as gpcOverview, refresh as gpcRefresh, runAction as gpcAction, vncPort as gpcVncPort } from "./gpc.js";
+import { connect as netConnect } from "node:net";
 
 gpcAfterAction((job) => job.action === "fb.reels" && clearReelsCache());
 import { callback as tiktokCallback, disconnect as tiktokDisconnect, loginUrl as tiktokLoginUrl, publish as tiktokPublish,
@@ -2224,6 +2225,35 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  // Login ulang dari dashboard: POST /api/gpc/login/finish {id} menutup Chrome login; noVNC disajikan di BASE/novnc/
+  // (hanya untuk sesi yang sudah masuk) dan tersambung ke VNC lewat WebSocket BASE/ws/vnc di bawah.
+  if (path === `${base}/api/gpc/login/finish` && req.method === "POST") {
+    if (!requireAuth(req, res)) return;
+    if (!String(req.headers["content-type"] || "").startsWith("application/json")) {
+      sendJson(res, 415, { ok: false, message: "Harus JSON" });
+      return;
+    }
+    try {
+      const body = JSON.parse((await readBody(req)) || "{}");
+      sendJson(res, 200, { ok: true, job: gpcFinishLogin(String(body.id || "")) });
+    } catch (err) {
+      sendJson(res, err.status || 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+  if (path.startsWith(`${base}/novnc/`) && req.method === "GET") {
+    if (!requireAuth(req, res)) return;
+    const root = "/usr/share/novnc";
+    const file = resolve(root, path.slice(`${base}/novnc/`.length));
+    if (!file.startsWith(`${root}/`) || !existsSync(file) || !(await stat(file)).isFile()) {
+      send(res, 404, "Tidak ditemukan");
+      return;
+    }
+    res.writeHead(200, { "Content-Type": STATIC_TYPES[extname(file)] || "application/octet-stream", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+    createReadStream(file).pipe(res);
+    return;
+  }
+
   // Reels Facebook Andai Kereta (modul facebook.js, data dari gpc-cli), untuk tab Sosmed → Facebook.
   if (path === `${base}/api/sosmed/facebook` && req.method === "GET") {
     if (!requireAuth(req, res)) return;
@@ -2586,13 +2616,35 @@ const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url || "/", "http://127.0.0.1");
   const path = url.pathname.replace(/\/+$/, "") || "/";
-  if (path !== `${BASE}/ws/terminal` || isLockedPublicHost(req)) {
+  if (![`${BASE}/ws/terminal`, `${BASE}/ws/vnc`].includes(path) || isLockedPublicHost(req)) {
     socket.destroy();
     return;
   }
   if (!sessionUser(req)) {
     socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
     socket.destroy();
+    return;
+  }
+  if (path === `${BASE}/ws/vnc`) {
+    // noVNC <-> x11vnc of the running gpc-cli login (localhost only); refused when no login is running
+    const port = gpcVncPort();
+    if (!port) {
+      socket.write("HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const vnc = netConnect(port, "127.0.0.1");
+      vnc.on("data", (d) => ws.readyState === ws.OPEN && ws.send(d));
+      ws.on("message", (d) => vnc.write(d));
+      const end = () => {
+        vnc.destroy();
+        if (ws.readyState === ws.OPEN) ws.close();
+      };
+      vnc.on("close", end);
+      vnc.on("error", end);
+      ws.on("close", end);
+    });
     return;
   }
   wss.handleUpgrade(req, socket, head, (ws) => {
