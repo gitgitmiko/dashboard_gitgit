@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Banknote, Megaphone, Search, Smartphone, Boxes } from "lucide-react";
 import { ErrText, ExtLink } from "@/components/automation";
+import { GpcAction, JobList, type GpcJob } from "@/components/gpc-action";
+import { Input } from "@/components/ui/input";
 import { ErrorNote, RefreshButton } from "@/components/common";
 import { SubTabs, type SubTabDef } from "@/components/subtabs";
 import { Badge } from "@/components/ui/badge";
@@ -30,7 +32,15 @@ type AdmobApp = { name: string; appId: string; pkg: string | null; status: strin
 type AdsenseSite = { site: string; status: string; details: string; adsTxt: string; updated: string; autoOptimise: string; autoAds: string };
 type SearchSite = { property: string; type: string; sitemaps?: { sitemap: string; status: string; submitted: string; lastRead: string; pages: string }[] | { error: string } };
 type MetaApp = { name: string; id: string; mode: string };
-type Gpc = { services: Record<Svc, Entry<any>>; running: Svc | null; step: string | null; queue: Svc[] };
+type Gpc = {
+  services: Record<Svc, Entry<any>>;
+  running: Svc | null;
+  step: string | null;
+  queue: Svc[];
+  job: { id: string; label: string } | null;
+  jobsQueued: number;
+  jobs: (Omit<GpcJob, "lines"> & { last: string })[];
+};
 
 const LABEL: Record<Svc, string> = { play: "Play Console", admob: "AdMob", adsense: "AdSense", search: "Search Console", meta: "Meta for Developers" };
 // login command per service when its session expired (until the login button of the next stage exists)
@@ -51,7 +61,11 @@ function ServiceCard<T>({ svc, active, children, description }: { svc: Svc; acti
   const refresh = useMutation({ mutationFn: () => postJson("/api/gpc/refresh", { service: svc }), onSuccess: () => qc.invalidateQueries({ queryKey: ["gpc"] }) });
   const e: Entry<T> = q.data?.services[svc] ?? null;
   const running = q.data?.running === svc, queued = q.data?.queue.includes(svc);
-  const busyNote = running ? `Sedang membaca${q.data?.step ? ` (${q.data.step})` : ""}…` : queued ? `Antre di belakang ${q.data?.running ? LABEL[q.data.running] : "layanan lain"}` : null;
+  const busyNote = running
+    ? `Sedang membaca${q.data?.step ? ` (${q.data.step})` : ""}…`
+    : queued
+      ? `Antre di belakang ${q.data?.running ? LABEL[q.data.running] : q.data?.job ? q.data.job.label : "layanan lain"}`
+      : null;
   return (
     <div className="flex flex-col gap-5">
       <ErrorNote>{q.error?.message || refresh.error?.message}</ErrorNote>
@@ -86,6 +100,7 @@ function ServiceCard<T>({ svc, active, children, description }: { svc: Svc; acti
           {!q.data && <div className="h-40 animate-pulse rounded-lg bg-muted" />}
           {q.data && !e?.data && <p className="px-2 py-6 text-center text-sm text-muted-foreground">{busyNote || "Belum pernah dibaca. Tekan Muat ulang."}</p>}
           {e?.data && children(e.data)}
+          <JobList jobs={q.data?.jobs || []} prefix={`${svc}.`} />
         </CardContent>
       </Card>
     </div>
@@ -137,8 +152,22 @@ function PlayPage({ active }: { active: boolean }) {
                         <p className="mt-0.5 max-w-72 text-xs text-muted-foreground">{v.slice(0, 4).join(" · ")}</p>
                       </div>
                     ))}
-                    {a.publishBtn && <p className="text-xs text-warning">Tombol tersedia: {a.publishBtn}</p>}
-                    {a.sendBtn && <p className="text-xs text-warning">Tombol tersedia: {a.sendBtn}</p>}
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <GpcAction action="play.publish" params={{ pkg: a.pkg }} disabled={!a.publishBtn} title={`Publish perubahan · ${a.name}`} description={a.publishBtn ? `Menekan "${a.publishBtn}" di Publishing overview.` : "Tidak ada perubahan yang siap dipublish."}>
+                        Publish
+                      </GpcAction>
+                      <GpcAction action="play.send-review" params={{ pkg: a.pkg }} disabled={!a.sendBtn} title={`Kirim review · ${a.name}`} description={a.sendBtn ? `Menekan "${a.sendBtn}".` : "Tidak ada perubahan yang menunggu dikirim."}>
+                        Kirim review
+                      </GpcAction>
+                      <GpcAction
+                        action="play.managed"
+                        params={{ pkg: a.pkg, value: a.managed === "on" ? "off" : "on" }}
+                        title={`Managed publishing ${a.managed === "on" ? "off" : "on"} · ${a.name}`}
+                        description={a.managed === "on" ? "Off: perubahan yang disetujui Google langsung dipublish otomatis." : "On: perubahan yang disetujui menunggu Anda menekan Publish."}
+                      >
+                        Managed {a.managed === "on" ? "off" : "on"}
+                      </GpcAction>
+                    </div>
                   </TableCell>
                   <TableCell className="hidden max-w-80 align-top md:table-cell">
                     {!a.issues.length ? (
@@ -235,10 +264,11 @@ function AdsensePage({ active }: { active: boolean }) {
               <TableHead>Status</TableHead>
               <TableHead className="hidden sm:table-cell">ads.txt</TableHead>
               <TableHead className="hidden md:table-cell">Auto ads · Auto optimize</TableHead>
+              <TableHead>Aksi</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {!sites.length && <TableEmpty cols={4}>Tidak ada situs</TableEmpty>}
+            {!sites.length && <TableEmpty cols={5}>Tidak ada situs</TableEmpty>}
             {sites.map((s) => (
               <TableRow key={s.site}>
                 <TableCell className="align-top">
@@ -256,6 +286,27 @@ function AdsensePage({ active }: { active: boolean }) {
                 </TableCell>
                 <TableCell className="hidden align-top text-sm md:table-cell">
                   {s.autoAds} · {s.autoOptimise}
+                </TableCell>
+                <TableCell className="align-top">
+                  <div className="flex flex-wrap gap-1.5">
+                    <GpcAction action="adsense.check" params={{ domain: s.site }} readOnly title={`Cek kode AdSense · ${s.site}`} description="Membuka situs seperti browser, Googlebot dan crawler AdSense: kode iklan, CSP, ads.txt.">
+                      Cek situs
+                    </GpcAction>
+                    <GpcAction action="adsense.verify" params={{ domain: s.site }} title={`Verifikasi kepemilikan · ${s.site}`} description="Menekan Verify di AdSense (metode: kode AdSense di halaman).">
+                      Verifikasi
+                    </GpcAction>
+                    <GpcAction action="adsense.request-review" params={{ domain: s.site }} title={`Minta peninjauan · ${s.site}`} description="Mengirim situs untuk ditinjau AdSense.">
+                      Minta review
+                    </GpcAction>
+                    <GpcAction
+                      action="adsense.auto-optimize"
+                      params={{ domain: s.site, value: /on/i.test(s.autoOptimise) ? "off" : "on" }}
+                      title={`Auto optimize ${/on/i.test(s.autoOptimise) ? "off" : "on"} · ${s.site}`}
+                      description="Eksperimen format iklan otomatis dari AdSense."
+                    >
+                      Auto optimize {/on/i.test(s.autoOptimise) ? "off" : "on"}
+                    </GpcAction>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
@@ -293,6 +344,11 @@ function SearchPage({ active }: { active: boolean }) {
                   ) : (
                     s.sitemaps.map((m) => (
                       <div key={m.sitemap} className="mb-1.5">
+                        <div className="float-right">
+                          <GpcAction action="search.sitemap-add" params={{ url: m.sitemap }} title="Kirim ulang sitemap" description={m.sitemap}>
+                            Kirim ulang
+                          </GpcAction>
+                        </div>
                         <ExtLink href={m.sitemap} className="text-sm break-all whitespace-normal">
                           {m.sitemap}
                         </ExtLink>
@@ -303,6 +359,7 @@ function SearchPage({ active }: { active: boolean }) {
                       </div>
                     ))
                   )}
+                  <UrlTools property={s} />
                 </TableCell>
               </TableRow>
             ))}
@@ -310,6 +367,27 @@ function SearchPage({ active }: { active: boolean }) {
         </Table>
       )}
     </ServiceCard>
+  );
+}
+
+/** Satu URL di properti ini: inspeksi, request indexing, atau kirim sebagai sitemap. */
+function UrlTools({ property }: { property: SearchSite }) {
+  const base = property.type === "domain" ? `https://${property.property}/` : property.property;
+  const [url, setUrl] = useState(base);
+  const ok = /^https?:\/\/\S+$/.test(url);
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t pt-2">
+      <Input value={url} onChange={(e) => setUrl(e.target.value.trim())} className="h-7 min-w-52 flex-1 text-xs" aria-label={`URL di ${property.property}`} />
+      <GpcAction action="search.inspect" params={{ url }} readOnly disabled={!ok} title="Inspeksi URL" description={url}>
+        Inspeksi
+      </GpcAction>
+      <GpcAction action="search.request-index" params={{ url }} disabled={!ok} title="Request indexing" description={`${url} · Google membatasi sekitar 10 permintaan per hari.`}>
+        Request indexing
+      </GpcAction>
+      <GpcAction action="search.sitemap-add" params={{ url }} disabled={!ok || !/\.xml($|\?)/.test(url)} title="Kirim sitemap" description={url}>
+        Kirim sitemap
+      </GpcAction>
+    </div>
   );
 }
 
@@ -337,6 +415,16 @@ function MetaPage({ active }: { active: boolean }) {
                 <TableCell className="align-top font-mono text-xs">{a.id}</TableCell>
                 <TableCell className="align-top">
                   <Badge variant={/Live|Published/i.test(a.mode) ? "success" : "secondary"}>{a.mode}</Badge>
+                  <div className="mt-1.5">
+                    <GpcAction
+                      action="meta.live"
+                      params={{ id: a.id, value: /Live|Published/i.test(a.mode) ? "off" : "on" }}
+                      title={`${/Live|Published/i.test(a.mode) ? "Kembalikan ke Development" : "Jadikan Live"} · ${a.name}`}
+                      description="Live butuh Privacy Policy URL yang bisa dibuka, Data deletion URL, kategori dan ikon (Settings → Basic)."
+                    >
+                      {/Live|Published/i.test(a.mode) ? "Development" : "Live"}
+                    </GpcAction>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}

@@ -21,8 +21,10 @@ import { dbDatabases, dbOverview, dbQueries, dbRows, dbTables } from "./db-monit
 import { appIcon, appsStatus, deleteAnnouncement, draftAnnouncement, postAnnouncement } from "./apps.js";
 import { automationStatus } from "./cron.js";
 import { IDEAS, whatifPerformance } from "./ideas.js";
-import { facebookReels } from "./facebook.js";
-import { overview as gpcOverview, refresh as gpcRefresh } from "./gpc.js";
+import { clearReelsCache, facebookReels } from "./facebook.js";
+import { afterAction as gpcAfterAction, getJob as gpcJob, overview as gpcOverview, refresh as gpcRefresh, runAction as gpcAction } from "./gpc.js";
+
+gpcAfterAction((job) => job.action === "fb.reels" && clearReelsCache());
 import { callback as tiktokCallback, disconnect as tiktokDisconnect, loginUrl as tiktokLoginUrl, publish as tiktokPublish,
   publishStatus as tiktokPublishStatus, schedule as tiktokSchedule, tiktokStatus,
   unschedule as tiktokUnschedule, videoPath as tiktokVideoPath } from "./tiktok.js";
@@ -2184,6 +2186,38 @@ const server = createServer(async (req, res) => {
         throw httpError(400, "JSON tidak valid");
       }
       sendJson(res, 200, { ok: true, ...gpcRefresh(String(body.service || "")) });
+    } catch (err) {
+      sendJson(res, err.status || 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+
+  // POST /api/gpc/action {action, params, dry} · GET /api/gpc/jobs/:id (output aksi, dibaca berulang oleh UI)
+  if (path === `${base}/api/gpc/action` && req.method === "POST") {
+    if (!requireAuth(req, res)) return;
+    if (!String(req.headers["content-type"] || "").startsWith("application/json")) {
+      sendJson(res, 415, { ok: false, message: "Harus JSON" });
+      return;
+    }
+    try {
+      let body;
+      try {
+        body = JSON.parse((await readBody(req)) || "{}");
+      } catch {
+        throw httpError(400, "JSON tidak valid");
+      }
+      const job = await gpcAction({ action: String(body.action || ""), params: body.params && typeof body.params === "object" ? body.params : {}, dry: body.dry === true, user: String(req.headers["cf-connecting-ip"] || req.socket.remoteAddress || "") });
+      sendJson(res, 200, { ok: true, job });
+    } catch (err) {
+      sendJson(res, err.status || 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+  const gpcJobMatch = /^\/api\/gpc\/jobs\/(\d+)$/.exec(path.slice(base.length));
+  if (path.startsWith(base) && gpcJobMatch && req.method === "GET") {
+    if (!requireAuth(req, res)) return;
+    try {
+      sendJson(res, 200, { ok: true, job: gpcJob(gpcJobMatch[1]) });
     } catch (err) {
       sendJson(res, err.status || 500, { ok: false, message: err.message });
     }

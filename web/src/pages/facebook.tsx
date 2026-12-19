@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ErrText, ExtLink, PostBadge, Thumb } from "@/components/automation";
 import { ErrorNote, LogView, RefreshButton, StatCard } from "@/components/common";
+import { GpcAction } from "@/components/gpc-action";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -78,8 +79,16 @@ export function FacebookReels({ active }: { active: boolean }) {
                 Shorts YouTube di atas 2.000 views yang belum pernah diposting, views tertinggi dulu · diunggah gpc-cli lewat Graph API
               </CardDescription>
             </div>
-            <CardAction>
+            <CardAction className="flex items-center gap-2">
               <Badge variant={d.slots.length ? "success" : "outline"}>{d.slots.length ? "Aktif" : "Tidak terjadwal"}</Badge>
+              <GpcAction
+                action="fb.reels"
+                disabled={!d.queue.length}
+                title="Posting 1 Reel sekarang"
+                description={d.queue[0] ? `Berikutnya di antrean: ${d.queue[0].title}. Di luar jadwal cron; jadwal berikutnya tetap jalan.` : "Antrean kosong."}
+              >
+                Posting sekarang
+              </GpcAction>
             </CardAction>
           </CardHeader>
           <CardContent className="px-2 sm:px-3">

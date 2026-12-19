@@ -1,8 +1,9 @@
-// gpc-cli status (tab Konsol): Play Console, AdMob, AdSense, Search Console and Meta for Developers, read-only.
+// gpc-cli in the dashboard (tab Google & Meta): status of Play Console, AdMob, AdSense, Search Console and Meta for
+// Developers, plus a closed list of actions (ACTIONS) whose parameters are checked against that status.
 // gpc-cli drives one signed-in Chrome profile, so every read runs through one queue, one command at a time. Results
 // are kept on disk per service; a read is started on demand, or by itself when the data is older than STALE.
-import { execFile } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -56,7 +57,147 @@ const READ = {
   },
 };
 
-const state = { running: null, step: null, queue: [] };
+// ---------------------------------------------------------------- actions
+// Every action the dashboard may run. `check(p, c)` validates the parameters against the cached status `c` and
+// returns the gpc-cli arguments; anything not listed here cannot be run from the dashboard (create app, App content,
+// releases stay in the terminal). `readOnly` actions change nothing, so they run without a dry run or confirmation.
+const pick = (v, allowed, what) => {
+  if (!allowed.includes(v)) throw Object.assign(new Error(`${what} tidak valid: ${v}`), { status: 400 });
+  return v;
+};
+const inList = (v, list, what) => pick(String(v || ""), list.filter(Boolean), what);
+function underProperty(url, c) {
+  let u;
+  try {
+    u = new URL(String(url || ""));
+  } catch {
+    throw Object.assign(new Error("URL tidak valid"), { status: 400 });
+  }
+  if (!/^https?:$/.test(u.protocol)) throw Object.assign(new Error("URL harus http(s)"), { status: 400 });
+  const host = u.hostname.replace(/^www\./, "");
+  const ok = (c.search?.data || []).some((s) => (s.type === "domain" ? host === s.property || host.endsWith("." + s.property) : u.href.startsWith(s.property)));
+  if (!ok) throw Object.assign(new Error(`${u.href} tidak berada di properti Search Console mana pun`), { status: 400 });
+  return u.href;
+}
+const pkgs = (c) => (c.play?.data || []).map((a) => a.pkg);
+const domains = (c) => (c.adsense?.data || []).map((s) => s.site);
+const metaIds = (c) => (c.meta?.data || []).map((a) => a.id);
+
+export const ACTIONS = {
+  "play.publish": { svc: "play", label: (p) => `Publish perubahan ${p.pkg}`, check: (p, c) => ["publish", inList(p.pkg, pkgs(c), "package")] },
+  "play.send-review": { svc: "play", label: (p) => `Kirim review ${p.pkg}`, check: (p, c) => ["send-review", inList(p.pkg, pkgs(c), "package")] },
+  "play.managed": {
+    svc: "play",
+    label: (p) => `Managed publishing ${p.value} · ${p.pkg}`,
+    check: (p, c) => ["managed", pick(p.value, ["on", "off"], "nilai"), inList(p.pkg, pkgs(c), "package")],
+  },
+  "adsense.check": {
+    svc: "adsense",
+    readOnly: true,
+    label: (p) => `Cek kepemilikan ${p.domain}`,
+    check: (p, c) => ["adsense", "check", inList(p.domain, domains(c), "situs"), "--method", pick(p.method || "code", ["code", "meta", "ads-txt"], "metode")],
+  },
+  "adsense.verify": {
+    svc: "adsense",
+    label: (p) => `Verifikasi ${p.domain}`,
+    check: (p, c) => ["adsense", "verify", inList(p.domain, domains(c), "situs"), "--method", pick(p.method || "code", ["code", "meta", "ads-txt"], "metode")],
+  },
+  "adsense.request-review": { svc: "adsense", label: (p) => `Minta peninjauan ${p.domain}`, check: (p, c) => ["adsense", "request-review", inList(p.domain, domains(c), "situs")] },
+  "adsense.auto-optimize": {
+    svc: "adsense",
+    label: (p) => `Auto optimize ${p.value} · ${p.domain}`,
+    check: (p, c) => ["adsense", "auto-optimize", inList(p.domain, domains(c), "situs"), pick(p.value, ["on", "off"], "nilai")],
+  },
+  "search.inspect": { svc: "search", readOnly: true, label: (p) => `Inspeksi ${p.url}`, check: (p, c) => ["search", "inspect", underProperty(p.url, c)] },
+  // Google refuses Request indexing from headless Chrome: a visible browser on a virtual display
+  "search.request-index": { svc: "search", xvfb: true, label: (p) => `Request indexing ${p.url}`, check: (p, c) => ["search", "request-index", underProperty(p.url, c), "--headed"] },
+  "search.sitemap-add": { svc: "search", label: (p) => `Kirim sitemap ${p.url}`, check: (p, c) => ["search", "sitemap-add", underProperty(p.url, c)] },
+  "meta.live": {
+    svc: "meta",
+    label: (p) => `App ${p.id} ${p.value === "on" ? "Live" : "Development"}`,
+    check: (p, c) => ["meta", "live", inList(p.id, metaIds(c), "App ID"), pick(p.value, ["on", "off"], "nilai")],
+  },
+  // Graph API, no browser: queued anyway so two posts never overlap
+  "fb.reels": { svc: null, label: () => "Posting 1 Reel Andai Kereta sekarang", check: () => ["fb", "reels", "--page", process.env.FB_REELS_PAGE || "Andai Kereta", "--max", "1"] },
+};
+
+const AUDIT = join(CACHE, "actions.log");
+const jobs = new Map(); // id -> job, newest last; keeps the last 30
+let seq = 0;
+const state = { running: null, step: null, job: null, queue: [] }; // queue: { read: svc } | { job: id }
+const onDone = []; // hooks after a real action, e.g. drop the Reels cache
+
+export function afterAction(fn) {
+  onDone.push(fn);
+}
+
+export async function runAction({ action, params = {}, dry = false, user = "" }) {
+  const def = ACTIONS[action];
+  if (!def) throw Object.assign(new Error("aksi tidak dikenal"), { status: 400 });
+  const c = {};
+  for (const svc of SERVICES) c[svc] = await cached(svc);
+  const args = def.check(params, c);
+  const job = { id: String(++seq), action, label: def.label(params), dry: !!dry && !def.readOnly, readOnly: !!def.readOnly, status: "queued", lines: [], at: new Date().toISOString(), user };
+  jobs.set(job.id, job);
+  while (jobs.size > 30) jobs.delete(jobs.keys().next().value);
+  job.args = job.dry ? [...args, "--dry-run"] : args;
+  state.queue.push({ job: job.id });
+  worker();
+  return publicJob(job);
+}
+
+function execJob(job, def) {
+  return new Promise((resolve) => {
+    const node = [process.execPath, join(GPC_DIR, "gpc-cli.js"), ...job.args];
+    const [cmd, ...argv] = def.xvfb && !process.env.DISPLAY ? ["xvfb-run", "-a", ...node] : node;
+    const p = spawn(cmd, argv, { cwd: GPC_DIR, env: { ...process.env, PATH: `${join(HOME, "game-toolchain", "bin")}:${process.env.PATH}` } });
+    const timer = setTimeout(() => p.kill("SIGTERM"), 15 * 60000);
+    let rest = "";
+    const add = (chunk) => {
+      const parts = (rest + chunk).split("\n");
+      rest = parts.pop();
+      for (const l of parts) if (l.trim()) job.lines.push(l.replace(/\x1b\[[0-9;]*m/g, ""));
+      if (job.lines.length > 500) job.lines.splice(0, job.lines.length - 500);
+    };
+    p.stdout.on("data", add);
+    p.stderr.on("data", add);
+    p.on("error", (e) => job.lines.push(e.message));
+    p.on("close", (code) => {
+      clearTimeout(timer);
+      if (rest.trim()) job.lines.push(rest);
+      resolve(code);
+    });
+  });
+}
+
+async function runJob(job) {
+  const def = ACTIONS[job.action];
+  state.job = job.id;
+  job.status = "running";
+  job.startedAt = new Date().toISOString();
+  const code = await execJob(job, def);
+  job.exit = code;
+  job.status = code === 0 ? "done" : "failed";
+  if (code === 3) job.lines.push("Sesi habis: login ulang (./run.sh login atau ./run.sh login facebook)");
+  job.finishedAt = new Date().toISOString();
+  state.job = null;
+  if (!job.dry && !job.readOnly) {
+    await mkdir(CACHE, { recursive: true });
+    await appendFile(AUDIT, JSON.stringify({ at: job.finishedAt, user: job.user, action: job.action, label: job.label, args: job.args, exit: code, tail: job.lines.slice(-5) }) + "\n");
+    if (code === 0) {
+      for (const fn of onDone) await Promise.resolve(fn(job)).catch(() => {});
+      if (def.svc && !state.queue.some((q) => q.read === def.svc)) state.queue.push({ read: def.svc }); // show the result
+    }
+  }
+}
+
+const publicJob = (j) => ({ id: j.id, action: j.action, label: j.label, dry: j.dry, readOnly: j.readOnly, status: j.status, at: j.at, startedAt: j.startedAt, finishedAt: j.finishedAt, exit: j.exit, user: j.user, lines: j.lines });
+
+export function getJob(id) {
+  const j = jobs.get(String(id));
+  if (!j) throw Object.assign(new Error("job tidak ditemukan (dashboard di-restart?)"), { status: 404 });
+  return publicJob(j);
+}
 
 const file = (svc) => join(CACHE, `${svc}.json`);
 async function cached(svc) {
@@ -67,30 +208,41 @@ async function cached(svc) {
   }
 }
 
+async function readService(svc) {
+  state.running = svc;
+  const started = Date.now();
+  const prev = await cached(svc);
+  let entry;
+  try {
+    const data = await READ[svc]((label, args) => ((state.step = label), gpc(args)));
+    entry = { at: new Date().toISOString(), ms: Date.now() - started, data, error: null, expired: false };
+  } catch (e) {
+    // keep the last good data next to the error
+    entry = { ...(prev || { data: null }), errorAt: new Date().toISOString(), error: e.message, expired: !!e.expired };
+  }
+  await mkdir(CACHE, { recursive: true });
+  await writeFile(file(svc), JSON.stringify(entry));
+  state.running = state.step = null;
+}
+
+let busy = false;
 async function worker() {
-  if (state.running) return;
-  while (state.queue.length) {
-    const svc = state.queue.shift();
-    state.running = svc;
-    const started = Date.now();
-    const prev = await cached(svc);
-    let entry;
-    try {
-      const data = await READ[svc]((label, args) => ((state.step = label), gpc(args)));
-      entry = { at: new Date().toISOString(), ms: Date.now() - started, data, error: null, expired: false };
-    } catch (e) {
-      // keep the last good data next to the error
-      entry = { ...(prev || { data: null }), errorAt: new Date().toISOString(), error: e.message, expired: !!e.expired };
+  if (busy) return;
+  busy = true;
+  try {
+    while (state.queue.length) {
+      const q = state.queue.shift();
+      if (q.read) await readService(q.read);
+      else if (jobs.has(q.job)) await runJob(jobs.get(q.job));
     }
-    await mkdir(CACHE, { recursive: true });
-    await writeFile(file(svc), JSON.stringify(entry));
-    state.running = state.step = null;
+  } finally {
+    busy = false;
   }
 }
 
 export function refresh(svc) {
   if (!SERVICES.includes(svc)) throw Object.assign(new Error("layanan tidak dikenal"), { status: 400 });
-  if (state.running !== svc && !state.queue.includes(svc)) state.queue.push(svc);
+  if (state.running !== svc && !state.queue.some((q) => q.read === svc)) state.queue.push({ read: svc });
   worker();
   return status();
 }
@@ -108,5 +260,13 @@ export async function overview() {
 }
 
 function status() {
-  return { running: state.running, step: state.step, queue: [...state.queue] };
+  const runningJob = state.job ? jobs.get(state.job) : null;
+  return {
+    running: state.running,
+    step: state.step,
+    queue: state.queue.filter((q) => q.read).map((q) => q.read),
+    job: runningJob ? { id: runningJob.id, label: runningJob.label } : null,
+    jobsQueued: state.queue.filter((q) => q.job).length,
+    jobs: [...jobs.values()].reverse().slice(0, 10).map(({ lines, ...j }) => ({ ...j, last: lines[lines.length - 1] || "" })),
+  };
 }

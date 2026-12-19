@@ -16,6 +16,11 @@ const TTL = 5 * 60 * 1000; // stats cost one Graph API call per Reel: reuse them
 
 let cache = null;
 
+// after a Reel was posted from the dashboard
+export function clearReelsCache() {
+  cache = null;
+}
+
 async function gpc(args) {
   const { stdout } = await run(process.execPath, [join(GPC_DIR, "gpc-cli.js"), "fb", ...args, "--page", PAGE, "--json"], { cwd: GPC_DIR, timeout: 120000, maxBuffer: 8 << 20 });
   return JSON.parse(stdout || "[]");
