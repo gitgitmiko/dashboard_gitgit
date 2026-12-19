@@ -22,6 +22,7 @@ import { appIcon, appsStatus, deleteAnnouncement, draftAnnouncement, postAnnounc
 import { automationStatus } from "./cron.js";
 import { IDEAS, whatifPerformance } from "./ideas.js";
 import { facebookReels } from "./facebook.js";
+import { overview as gpcOverview, refresh as gpcRefresh } from "./gpc.js";
 import { callback as tiktokCallback, disconnect as tiktokDisconnect, loginUrl as tiktokLoginUrl, publish as tiktokPublish,
   publishStatus as tiktokPublishStatus, schedule as tiktokSchedule, tiktokStatus,
   unschedule as tiktokUnschedule, videoPath as tiktokVideoPath } from "./tiktok.js";
@@ -2154,6 +2155,37 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, { ok: true, ...(await whatifPerformance()) });
     } catch (err) {
       sendJson(res, 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+
+  // Konsol Google & Meta (modul gpc.js): status Play Console/AdMob/AdSense/Search Console/Meta dari gpc-cli, read-only.
+  // GET /api/gpc · POST /api/gpc/refresh {service}
+  if (path === `${base}/api/gpc` && req.method === "GET") {
+    if (!requireAuth(req, res)) return;
+    try {
+      sendJson(res, 200, { ok: true, ...(await gpcOverview()) });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+  if (path === `${base}/api/gpc/refresh` && req.method === "POST") {
+    if (!requireAuth(req, res)) return;
+    if (!String(req.headers["content-type"] || "").startsWith("application/json")) {
+      sendJson(res, 415, { ok: false, message: "Harus JSON" });
+      return;
+    }
+    try {
+      let body;
+      try {
+        body = JSON.parse((await readBody(req)) || "{}");
+      } catch {
+        throw httpError(400, "JSON tidak valid");
+      }
+      sendJson(res, 200, { ok: true, ...gpcRefresh(String(body.service || "")) });
+    } catch (err) {
+      sendJson(res, err.status || 500, { ok: false, message: err.message });
     }
     return;
   }

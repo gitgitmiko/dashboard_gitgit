@@ -17,6 +17,7 @@ import { Overview } from "@/pages/overview";
 import { RemoteClaude } from "@/pages/remote-claude";
 import { MimoChat } from "@/pages/mimo-chat";
 import { Apps } from "@/pages/apps";
+import { Konsol } from "@/pages/konsol";
 
 // xterm cukup besar, jadi kode terminal baru diunduh saat tab Terminal pertama kali dibuka.
 const TerminalPage = lazy(() => import("@/pages/terminal").then((m) => ({ default: m.TerminalPage })));
@@ -35,6 +36,7 @@ const PAGES: Record<TabId, ComponentType<{ tab: TabId; active: boolean }>> = {
   cctv: Cctv,
   sosmed: Sosmed,
   apps: Apps,
+  konsol: Konsol,
   security: Security,
 };
 

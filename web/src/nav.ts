@@ -1,6 +1,6 @@
-import { Bot, CalendarClock, MessagesSquare, Database, FolderOpen, Gamepad2, LayoutDashboard, type LucideIcon, ShieldCheck, Share2, Smartphone, SquareTerminal, Video, Cpu } from "lucide-react";
+import { Bot, CalendarClock, LayoutGrid, MessagesSquare, Database, FolderOpen, Gamepad2, LayoutDashboard, type LucideIcon, ShieldCheck, Share2, Smartphone, SquareTerminal, Video, Cpu } from "lucide-react";
 
-export type TabId = "overview" | "files" | "terminal" | "remote" | "mimo" | "hermes" | "database" | "scraper" | "cron" | "cctv" | "sosmed" | "apps" | "security";
+export type TabId = "overview" | "files" | "terminal" | "remote" | "mimo" | "hermes" | "database" | "scraper" | "cron" | "cctv" | "sosmed" | "apps" | "konsol" | "security";
 
 export type NavGroup = "server" | "otomasi" | "produk";
 
@@ -24,6 +24,7 @@ export const NAV: { id: TabId; label: string; icon: LucideIcon; group: NavGroup 
   { id: "cron", label: "Otomasi", icon: CalendarClock, group: "otomasi" },
   { id: "sosmed", label: "Sosmed", icon: Share2, group: "otomasi" },
   { id: "apps", label: "Apps and Games", icon: Gamepad2, group: "produk" },
+  { id: "konsol", label: "Google & Meta", icon: LayoutGrid, group: "produk" },
 ];
 
 export function tabFromHash(): TabId {

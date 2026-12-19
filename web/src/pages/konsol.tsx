@@ -1,0 +1,361 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { Banknote, Megaphone, Search, Smartphone, Boxes } from "lucide-react";
+import { ErrText, ExtLink } from "@/components/automation";
+import { ErrorNote, RefreshButton } from "@/components/common";
+import { SubTabs, type SubTabDef } from "@/components/subtabs";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { api, postJson } from "@/lib/api";
+import { fmtShort } from "@/lib/format";
+
+type Svc = "play" | "admob" | "adsense" | "search" | "meta";
+type Entry<T> = { at?: string; ms?: number; data: T | null; error: string | null; errorAt?: string; expired?: boolean } | null;
+type Issue = { title: string; summary: string; evidence: string[]; howToFix?: string; url: string };
+type PlayApp = {
+  pkg: string;
+  name: string;
+  managed: string;
+  last: string;
+  sections: Record<string, string[]>;
+  publishBtn: string | null;
+  sendBtn: string | null;
+  rejected: boolean;
+  error?: string;
+  issues: Issue[];
+  setup?: { sections?: { name: string; progress: string; done: string[]; todo: string[] }[]; error?: string };
+};
+type AdmobApp = { name: string; appId: string; pkg: string | null; status: string; units: number; unitList?: { name: string; unitId: string; format: string }[] };
+type AdsenseSite = { site: string; status: string; details: string; adsTxt: string; updated: string; autoOptimise: string; autoAds: string };
+type SearchSite = { property: string; type: string; sitemaps?: { sitemap: string; status: string; submitted: string; lastRead: string; pages: string }[] | { error: string } };
+type MetaApp = { name: string; id: string; mode: string };
+type Gpc = { services: Record<Svc, Entry<any>>; running: Svc | null; step: string | null; queue: Svc[] };
+
+const LABEL: Record<Svc, string> = { play: "Play Console", admob: "AdMob", adsense: "AdSense", search: "Search Console", meta: "Meta for Developers" };
+// login command per service when its session expired (until the login button of the next stage exists)
+const LOGIN: Record<Svc, string> = { play: "./run.sh login", admob: "./run.sh login", adsense: "./run.sh login", search: "./run.sh login", meta: "./run.sh login facebook" };
+
+function useGpc(active: boolean) {
+  return useQuery({
+    queryKey: ["gpc"],
+    queryFn: () => api<Gpc>("/api/gpc"),
+    refetchInterval: (q) => (!active ? false : q.state.data?.running || q.state.data?.queue.length ? 3000 : 60000),
+  });
+}
+
+/** Header kartu tiap layanan: kapan terakhir dibaca, tombol Muat ulang, status antrean, error/sesi habis. */
+function ServiceCard<T>({ svc, active, children, description }: { svc: Svc; active: boolean; description: ReactNode; children: (data: T) => ReactNode }) {
+  const qc = useQueryClient();
+  const q = useGpc(active);
+  const refresh = useMutation({ mutationFn: () => postJson("/api/gpc/refresh", { service: svc }), onSuccess: () => qc.invalidateQueries({ queryKey: ["gpc"] }) });
+  const e: Entry<T> = q.data?.services[svc] ?? null;
+  const running = q.data?.running === svc, queued = q.data?.queue.includes(svc);
+  const busyNote = running ? `Sedang membaca${q.data?.step ? ` (${q.data.step})` : ""}…` : queued ? `Antre di belakang ${q.data?.running ? LABEL[q.data.running] : "layanan lain"}` : null;
+  return (
+    <div className="flex flex-col gap-5">
+      <ErrorNote>{q.error?.message || refresh.error?.message}</ErrorNote>
+      <Card className="gap-3 pb-3">
+        <CardHeader>
+          <div className="min-w-0">
+            <CardTitle>{LABEL[svc]}</CardTitle>
+            <CardDescription className="mt-1.5">
+              {description}
+              {e?.at && ` · dibaca ${fmtShort(e.at)}${e.ms ? ` (${Math.round(e.ms / 1000)} dtk)` : ""}`}
+            </CardDescription>
+            {busyNote && (
+              <p className="mt-1.5 flex items-center gap-1.5 text-xs text-warning">
+                <span className="size-1.5 animate-pulse rounded-full bg-warning" />
+                {busyNote}
+              </p>
+            )}
+          </div>
+          <CardAction>
+            <RefreshButton busy={running || queued || refresh.isPending} onClick={() => refresh.mutate()} />
+          </CardAction>
+        </CardHeader>
+        {e?.error && (
+          <CardContent>
+            <ErrText>
+              {e.expired ? `Sesi habis: login ulang lewat Terminal dengan ${LOGIN[svc]} (${e.error})` : `Gagal dibaca ${fmtShort(e.errorAt)}: ${e.error}`}
+              {e.data ? " · data di bawah dari pembacaan terakhir yang berhasil" : ""}
+            </ErrText>
+          </CardContent>
+        )}
+        <CardContent className="px-2 sm:px-3">
+          {!q.data && <div className="h-40 animate-pulse rounded-lg bg-muted" />}
+          {q.data && !e?.data && <p className="px-2 py-6 text-center text-sm text-muted-foreground">{busyNote || "Belum pernah dibaca. Tekan Muat ulang."}</p>}
+          {e?.data && children(e.data)}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+const SECTION_LABEL: Record<string, string> = {
+  "Changes ready to publish": "Siap dipublish",
+  "Changes in review": "Sedang ditinjau",
+  "Changes not yet sent for review": "Belum dikirim review",
+  "Changes not yet submitted for review": "Belum dikirim review",
+  "Changes rejected": "Ditolak",
+};
+
+function PlayPage({ active }: { active: boolean }) {
+  return (
+    <ServiceCard<PlayApp[]> svc="play" active={active} description="Status publikasi, policy issue, dan checklist sebelum rilis per app">
+      {(apps) => (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>App</TableHead>
+              <TableHead>Perubahan</TableHead>
+              <TableHead className="hidden md:table-cell">Policy issue</TableHead>
+              <TableHead className="hidden lg:table-cell">Setup</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!apps.length && <TableEmpty cols={4}>Tidak ada app</TableEmpty>}
+            {apps.map((a) => {
+              const pending = Object.entries(a.sections || {}).filter(([, v]) => v.length);
+              const todo = (a.setup?.sections || []).filter((s) => s.todo.length);
+              return (
+                <TableRow key={a.pkg}>
+                  <TableCell className="min-w-44 align-top">
+                    <p className="font-medium">{a.name}</p>
+                    <p className="text-xs text-muted-foreground">{a.pkg}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Publish terakhir {a.last || "—"} · managed publishing {a.managed}
+                    </p>
+                    <ExtLink href={`https://play.google.com/store/apps/details?id=${a.pkg}`}>Play Store</ExtLink>
+                    <ErrText>{a.error}</ErrText>
+                  </TableCell>
+                  <TableCell className="align-top">
+                    {!pending.length && <Badge variant="success">Tidak ada yang tertunda</Badge>}
+                    {pending.map(([k, v]) => (
+                      <div key={k} className="mb-1.5">
+                        <Badge variant={k === "Changes rejected" ? "destructive" : k === "Changes ready to publish" ? "warning" : "secondary"}>{SECTION_LABEL[k] || k}</Badge>
+                        <p className="mt-0.5 max-w-72 text-xs text-muted-foreground">{v.slice(0, 4).join(" · ")}</p>
+                      </div>
+                    ))}
+                    {a.publishBtn && <p className="text-xs text-warning">Tombol tersedia: {a.publishBtn}</p>}
+                    {a.sendBtn && <p className="text-xs text-warning">Tombol tersedia: {a.sendBtn}</p>}
+                  </TableCell>
+                  <TableCell className="hidden max-w-80 align-top md:table-cell">
+                    {!a.issues.length ? (
+                      <Badge variant="success">Tidak ada</Badge>
+                    ) : (
+                      a.issues.map((x) => (
+                        <div key={x.url + x.title} className="mb-1.5">
+                          <a href={x.url} target="_blank" rel="noopener" className="text-sm font-medium text-destructive hover:underline">
+                            {x.title}
+                          </a>
+                          <p className="text-xs text-muted-foreground">{x.summary}</p>
+                        </div>
+                      ))
+                    )}
+                  </TableCell>
+                  <TableCell className="hidden max-w-80 align-top lg:table-cell">
+                    {a.setup?.error ? (
+                      <ErrText>{a.setup.error}</ErrText>
+                    ) : !todo.length ? (
+                      <Badge variant="success">Lengkap</Badge>
+                    ) : (
+                      todo.map((s) => (
+                        <div key={s.name} className="mb-1.5">
+                          <p className="text-sm font-medium">
+                            {s.name} <span className="text-xs font-normal text-muted-foreground">{s.progress}</span>
+                          </p>
+                          <p className="text-xs text-muted-foreground">{s.todo.join(" · ")}</p>
+                        </div>
+                      ))
+                    )}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
+    </ServiceCard>
+  );
+}
+
+function AdmobPage({ active }: { active: boolean }) {
+  return (
+    <ServiceCard<AdmobApp[]> svc="admob" active={active} description="App AdMob dan ad unit-nya">
+      {(apps) => (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>App</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Ad unit</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!apps.length && <TableEmpty cols={3}>Tidak ada app</TableEmpty>}
+            {apps.map((a) => (
+              <TableRow key={a.appId}>
+                <TableCell className="min-w-44 align-top">
+                  <p className="font-medium">{a.name}</p>
+                  <p className="text-xs text-muted-foreground">{a.pkg || "tidak terhubung ke Play"}</p>
+                  <p className="font-mono text-xs break-all text-muted-foreground">{a.appId}</p>
+                </TableCell>
+                <TableCell className="align-top">
+                  <Badge variant={/Ready|enabled/i.test(a.status) ? "success" : "warning"}>{a.status}</Badge>
+                </TableCell>
+                <TableCell className="align-top">
+                  {(a.unitList || []).map((u) => (
+                    <div key={u.unitId} className="mb-1">
+                      <p className="text-sm">
+                        {u.name} <span className="text-xs text-muted-foreground">· {u.format}</span>
+                      </p>
+                      <p className="font-mono text-xs break-all text-muted-foreground">{u.unitId}</p>
+                    </div>
+                  ))}
+                  {!a.unitList?.length && <span className="text-sm text-muted-foreground">{a.units} unit</span>}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </ServiceCard>
+  );
+}
+
+function AdsensePage({ active }: { active: boolean }) {
+  return (
+    <ServiceCard<AdsenseSite[]> svc="adsense" active={active} description="Situs AdSense: status peninjauan, ads.txt, iklan otomatis">
+      {(sites) => (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Situs</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="hidden sm:table-cell">ads.txt</TableHead>
+              <TableHead className="hidden md:table-cell">Auto ads · Auto optimize</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!sites.length && <TableEmpty cols={4}>Tidak ada situs</TableEmpty>}
+            {sites.map((s) => (
+              <TableRow key={s.site}>
+                <TableCell className="align-top">
+                  <ExtLink href={`https://${s.site}`} className="text-sm">
+                    {s.site}
+                  </ExtLink>
+                  <p className="text-xs text-muted-foreground">diperbarui {s.updated}</p>
+                </TableCell>
+                <TableCell className="align-top">
+                  <Badge variant={/Ready/i.test(s.status) && !/Getting/i.test(s.status) ? "success" : /Requires|Needs|attention/i.test(s.status) ? "destructive" : "warning"}>{s.status}</Badge>
+                  {s.details && <p className="mt-0.5 max-w-64 text-xs text-muted-foreground">{s.details}</p>}
+                </TableCell>
+                <TableCell className="hidden align-top sm:table-cell">
+                  <Badge variant={/Authorized/i.test(s.adsTxt) ? "success" : "warning"}>{s.adsTxt || "—"}</Badge>
+                </TableCell>
+                <TableCell className="hidden align-top text-sm md:table-cell">
+                  {s.autoAds} · {s.autoOptimise}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </ServiceCard>
+  );
+}
+
+function SearchPage({ active }: { active: boolean }) {
+  return (
+    <ServiceCard<SearchSite[]> svc="search" active={active} description="Properti Search Console dan status sitemap">
+      {(sites) => (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Properti</TableHead>
+              <TableHead>Sitemap</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!sites.length && <TableEmpty cols={2}>Tidak ada properti</TableEmpty>}
+            {sites.map((s) => (
+              <TableRow key={s.property}>
+                <TableCell className="min-w-40 align-top">
+                  <p className="font-medium break-all">{s.property}</p>
+                  <p className="text-xs text-muted-foreground">{s.type === "domain" ? "Domain" : "URL prefix"}</p>
+                </TableCell>
+                <TableCell className="align-top">
+                  {!Array.isArray(s.sitemaps) ? (
+                    <ErrText>{s.sitemaps?.error || "—"}</ErrText>
+                  ) : !s.sitemaps.length ? (
+                    <span className="text-sm text-muted-foreground">Belum ada sitemap</span>
+                  ) : (
+                    s.sitemaps.map((m) => (
+                      <div key={m.sitemap} className="mb-1.5">
+                        <ExtLink href={m.sitemap} className="text-sm break-all whitespace-normal">
+                          {m.sitemap}
+                        </ExtLink>
+                        <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <Badge variant={/Success/i.test(m.status) ? "success" : /Couldn't|error/i.test(m.status) ? "destructive" : "secondary"}>{m.status}</Badge>
+                          dikirim {m.submitted} · dibaca {m.lastRead || "—"} · {m.pages} halaman
+                        </p>
+                      </div>
+                    ))
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </ServiceCard>
+  );
+}
+
+function MetaPage({ active }: { active: boolean }) {
+  return (
+    <ServiceCard<MetaApp[]> svc="meta" active={active} description="App di developers.facebook.com · Reels Andai Kereta ada di Sosmed → Facebook">
+      {(apps) => (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>App</TableHead>
+              <TableHead>App ID</TableHead>
+              <TableHead>Mode</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!apps.length && <TableEmpty cols={3}>Tidak ada app</TableEmpty>}
+            {apps.map((a) => (
+              <TableRow key={a.id}>
+                <TableCell className="align-top font-medium">
+                  <ExtLink href={`https://developers.facebook.com/apps/${a.id}/dashboard/`} className="text-sm">
+                    {a.name}
+                  </ExtLink>
+                </TableCell>
+                <TableCell className="align-top font-mono text-xs">{a.id}</TableCell>
+                <TableCell className="align-top">
+                  <Badge variant={/Live|Published/i.test(a.mode) ? "success" : "secondary"}>{a.mode}</Badge>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </ServiceCard>
+  );
+}
+
+const SUBTABS: SubTabDef<Svc>[] = [
+  { id: "play", label: "Play Console", icon: Smartphone, Page: PlayPage },
+  { id: "admob", label: "AdMob", icon: Megaphone, Page: AdmobPage },
+  { id: "adsense", label: "AdSense", icon: Banknote, Page: AdsensePage },
+  { id: "search", label: "Search Console", icon: Search, Page: SearchPage },
+  { id: "meta", label: "Meta", icon: Boxes, Page: MetaPage },
+];
+
+/** Konsol Google & Meta: status semua layanan yang diotomasi gpc-cli (read-only). */
+export function Konsol({ active }: { active: boolean }) {
+  return <SubTabs tabs={SUBTABS} storageKey="dg-konsol-tab" active={active} />;
+}
