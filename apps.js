@@ -255,7 +255,7 @@ export async function appIcon(id) {
 
 // ---------- Draf dengan Claude ----------
 
-function claudeJson(prompt, cwd, timeoutMs = 150_000) {
+export function claudeJson(prompt, cwd, timeoutMs = 150_000) {
   return new Promise((resolve, reject) => {
     const child = spawn(CLAUDE_BIN, ["-p", "--output-format", "text"], { cwd, stdio: ["pipe", "pipe", "pipe"] });
     let out = "";

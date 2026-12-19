@@ -22,10 +22,12 @@ import { appIcon, appsStatus, deleteAnnouncement, draftAnnouncement, postAnnounc
 import { automationStatus } from "./cron.js";
 import { IDEAS, whatifPerformance } from "./ideas.js";
 import { clearReelsCache, facebookReels } from "./facebook.js";
+import { clearThreadsCache, threadsCallback, threadsConnectUrl, threadsDraft, threadsOverview, threadsProducts, threadsReplies, threadsUpload } from "./threads.js";
 import { afterAction as gpcAfterAction, finishLogin as gpcFinishLogin, getJob as gpcJob, overview as gpcOverview, refresh as gpcRefresh, runAction as gpcAction, vncPort as gpcVncPort } from "./gpc.js";
 import { connect as netConnect } from "node:net";
 
 gpcAfterAction((job) => job.action === "fb.reels" && clearReelsCache());
+gpcAfterAction((job) => job.action.startsWith("threads.") && clearThreadsCache());
 import { callback as tiktokCallback, disconnect as tiktokDisconnect, loginUrl as tiktokLoginUrl, publish as tiktokPublish,
   publishStatus as tiktokPublishStatus, schedule as tiktokSchedule, tiktokStatus,
   unschedule as tiktokUnschedule, videoPath as tiktokVideoPath } from "./tiktok.js";
@@ -2251,6 +2253,51 @@ const server = createServer(async (req, res) => {
     }
     res.writeHead(200, { "Content-Type": STATIC_TYPES[extname(file)] || "application/octet-stream", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
     createReadStream(file).pipe(res);
+    return;
+  }
+
+  // Threads @gitgitmiko (modul threads.js): GET /api/threads[?refresh=1], /api/threads/products, /api/threads/replies/:id,
+  // POST /api/threads/draft {brief, product}, POST /api/threads/upload {name, data(base64)},
+  // GET /api/threads/connect (ke OAuth Threads) dan /api/threads/callback (balik dari Threads). Posting lewat /api/gpc/action.
+  if (path.startsWith(`${base}/api/threads`)) {
+    const sub = path.slice(`${base}/api/threads`.length);
+    if (!requireAuth(req, res)) return;
+    try {
+      if (sub === "/connect" && req.method === "GET") {
+        res.writeHead(302, { Location: await threadsConnectUrl(), "Cache-Control": "no-store" });
+        res.end();
+        return;
+      }
+      if (sub === "/callback" && req.method === "GET") {
+        let note = "ok";
+        try {
+          if (url.searchParams.get("error")) throw new Error(url.searchParams.get("error_description") || url.searchParams.get("error"));
+          await threadsCallback(url.searchParams.get("code"), url.searchParams.get("state"));
+        } catch (e) {
+          note = encodeURIComponent(e.message.slice(0, 200));
+        }
+        res.writeHead(302, { Location: `${isDashboardHost(req) ? "" : `${base}/v2`}/?threads=${note}#sosmed`, "Cache-Control": "no-store" });
+        res.end();
+        return;
+      }
+      if (sub === "" && req.method === "GET") return sendJson(res, 200, { ok: true, ...(await threadsOverview({ refresh: url.searchParams.get("refresh") === "1" })) });
+      if (sub === "/products" && req.method === "GET") return sendJson(res, 200, { ok: true, products: await threadsProducts() });
+      const rm = /^\/replies\/(\d+)$/.exec(sub);
+      if (rm && req.method === "GET") return sendJson(res, 200, { ok: true, replies: await threadsReplies(rm[1]) });
+      if ((sub === "/draft" || sub === "/upload") && req.method === "POST") {
+        if (!String(req.headers["content-type"] || "").startsWith("application/json")) return sendJson(res, 415, { ok: false, message: "Harus JSON" });
+        let body;
+        try {
+          body = JSON.parse((await readBody(req)) || "{}");
+        } catch {
+          throw httpError(400, "JSON tidak valid");
+        }
+        return sendJson(res, 200, { ok: true, ...(sub === "/draft" ? await threadsDraft(body) : await threadsUpload(body)) });
+      }
+      sendJson(res, 404, { ok: false, message: "Tidak ditemukan" });
+    } catch (err) {
+      sendJson(res, err.status || 500, { ok: false, message: err.message });
+    }
     return;
   }
 

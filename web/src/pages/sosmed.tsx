@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Camera, Gamepad2, TrainFront, Swords, SquarePlay, Clapperboard } from "lucide-react";
+import { Camera, Gamepad2, TrainFront, Swords, SquarePlay, Clapperboard, AtSign } from "lucide-react";
 import { DateFilter, ErrText, ExtLink, PostBadge, Thumb } from "@/components/automation";
 import { SubTabs, type SubTabDef } from "@/components/subtabs";
 import { ErrorNote, LogView, PageSizeSelect, Pager, RefreshButton, StatCard } from "@/components/common";
@@ -13,6 +13,7 @@ import { fmtShort } from "@/lib/format";
 import { Whatif } from "@/pages/whatif";
 import { IntroEkstro } from "@/pages/introekstro";
 import { FacebookReels } from "@/pages/facebook";
+import { ThreadsPage } from "@/pages/threads";
 
 type Slot = {
   time: string;
@@ -338,10 +339,18 @@ function FacebookTab({ active }: { active: boolean }) {
   return <SubTabs tabs={FACEBOOKS} storageKey="dg-sosmed-facebook" active={active} />;
 }
 
-const SUBTABS: SubTabDef<"instagram" | "youtube" | "facebook">[] = [
+// Threads: akun @gitgitmiko lewat gpc-cli threads (Threads API resmi).
+const THREADS: SubTabDef<"gitgitmiko">[] = [{ id: "gitgitmiko", label: "@gitgitmiko", icon: AtSign, Page: ThreadsPage }];
+
+function ThreadsTab({ active }: { active: boolean }) {
+  return <SubTabs tabs={THREADS} storageKey="dg-sosmed-threads" active={active} />;
+}
+
+const SUBTABS: SubTabDef<"instagram" | "youtube" | "facebook" | "threads">[] = [
   { id: "instagram", label: "Instagram", icon: Camera, Page: Instagram },
   { id: "youtube", label: "YouTube", icon: SquarePlay, Page: Youtube },
   { id: "facebook", label: "Facebook", icon: Clapperboard, Page: FacebookTab },
+  { id: "threads", label: "Threads", icon: AtSign, Page: ThreadsTab },
 ];
 export function Sosmed({ active }: { active: boolean }) {
   return <SubTabs tabs={SUBTABS} storageKey="dg-sosmed-tab" active={active} />;

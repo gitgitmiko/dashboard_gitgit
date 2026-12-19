@@ -109,6 +109,25 @@ function apiList(v) {
   if (!list.length || list.some((x) => !/^[a-z0-9.-]+\.googleapis\.com$/.test(x))) throw Object.assign(new Error("daftar API tidak valid (contoh: generativelanguage.googleapis.com)"), { status: 400 });
   return list.join(",");
 }
+// Threads: ids are numeric, texts at most 500 characters (gpc-cli checks the rest: URLs, carousel size, times)
+const bad = (m) => Object.assign(new Error(m), { status: 400 });
+const tid = (v) => (/^\d{5,30}$/.test(String(v || "")) ? String(v) : (() => { throw bad("ID Threads tidak valid"); })());
+function ttext(v, required = true) {
+  const t = String(v ?? "").trim();
+  if ((required && !t) || [...t].length > 500) throw bad("Teks Threads 1–500 karakter");
+  return t;
+}
+function threadsPostArgs(p) {
+  const a = ["--text", ttext(p.text)];
+  const images = String(p.image || "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (images.some((u) => !/^https:\/\/\S+$/.test(u))) throw bad("URL gambar harus https");
+  if (images.length) a.push("--image", images.join(","));
+  if (p.link) a.push("--link", String(p.link));
+  if (String(p.firstReply || "").trim()) a.push("--first-reply", ttext(p.firstReply));
+  a.push("--reply-control", pick(p.replyControl || "everyone", ["everyone", "accounts_you_follow", "mentioned_only"], "siapa yang bisa membalas"));
+  return a;
+}
+
 // API key values never reach the audit log or the activity list: classic "AIza…" keys and the newer "AQ.…" format
 export const redact = (s) => String(s).replace(/\b(AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z_.-]{20,})/g, (m) => m.slice(0, 4) + "…");
 
@@ -160,6 +179,20 @@ export const ACTIONS = {
     check: (p, c) => ["aistudio", "restrict", String(p.uid), ...aiKey(p, c, false), "--services", apiList(p.services)],
   },
   "ai.key-string": { svc: "ai", readOnly: true, label: (p) => `Tampilkan API key ${p.uid}`, check: (p, c) => ["aistudio", "key-string", String(p.uid), ...aiKey(p, c, false)] },
+  "threads.post": { svc: null, label: (p) => `Threads: posting "${String(p.text || "").slice(0, 40)}…"`, check: (p) => ["threads", "post", ...threadsPostArgs(p)] },
+  "threads.schedule": {
+    svc: null,
+    label: (p) => `Threads: jadwalkan ${p.at} "${String(p.text || "").slice(0, 30)}…"`,
+    check: (p) => {
+      if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(p.at || ""))) throw bad('Waktu harus "YYYY-MM-DD HH:MM" (WIB)');
+      return ["threads", "schedule", "--at", String(p.at), ...threadsPostArgs(p)];
+    },
+  },
+  "threads.cancel": { svc: null, label: (p) => `Threads: batalkan jadwal ${p.id}`, check: (p) => ["threads", "cancel", /^[0-9a-f]{8}$/.test(String(p.id)) ? String(p.id) : (() => { throw bad("ID jadwal tidak valid"); })()] },
+  "threads.reply": { svc: null, label: (p) => `Threads: balas ${p.id}`, check: (p) => ["threads", "reply", tid(p.id), "--text", ttext(p.text)] },
+  "threads.hide": { svc: null, label: (p) => `Threads: ${p.unhide ? "tampilkan" : "sembunyikan"} balasan ${p.id}`, check: (p) => ["threads", "hide", tid(p.id), ...(p.unhide ? ["--unhide"] : [])] },
+  "threads.delete": { svc: null, label: (p) => `Threads: hapus posting ${p.id}`, check: (p) => ["threads", "delete", tid(p.id)] },
+  "threads.refresh": { svc: null, label: () => "Threads: perpanjang token", check: () => ["threads", "refresh"] },
   // Sign in again: Chrome on a virtual display, shown in the dashboard through noVNC (see startLogin)
   "login.google": { svc: null, login: "google", label: () => "Login ulang Google (Play Console, AdMob, AdSense, Search Console)", check: () => ["login"] },
   "login.facebook": { svc: null, login: "facebook", label: () => "Login ulang Facebook (Meta for Developers)", check: () => ["login", "facebook"] },
