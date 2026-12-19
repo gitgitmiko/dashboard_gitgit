@@ -25,7 +25,7 @@ type WhatifData = {
 
 const UPLOAD: Record<string, string> = { slot1: "10:00", slot2: "12:00", slot3: "15:00", slot4: "18:00", slot5: "20:00" };
 const DESC = {
-  whatif: "Jam 19:00 Opus memilih mekanisme kereta baru untuk besok (spec animasi) dan menulis naskah cerita besok lengkap dengan cek fakta; jam 22:00 agen Claude membangun set 3D mekanisme, lalu shot baru yang diminta cerita; produksi 01:00 (mekanisme, tayang 12:00) dan 03:00 (cerita, tayang 18:00)",
+  whatif: "Jam 19:00 Opus memilih pengandaian kereta baru untuk besok (spec animasi + angka jawaban) dan menulis naskah cerita besok lengkap dengan cek fakta; jam 22:00 agen Claude membangun set 3D andai (dicoba ulang sampai 03:30 bila kena limit); jam 07:00 agen membangun adegan cerita; produksi 06:00 (andai, tayang 12:00) dan 14:00 (cerita, tayang 18:00)",
 };
 
 /** Daftar kandidat; yang terpilih ditandai. */
