@@ -14,6 +14,10 @@ export const NAV_GROUPS: { id: NavGroup; label: string }[] = [
 // di .env server) untuk menyalakannya lagi; halaman dan modulnya tidak dihapus.
 export const MIMO_CHAT_ENABLED = false;
 
+// Menu Apps and Games disembunyikan. Ubah ke true untuk menyalakannya lagi; halaman (pages/apps.tsx),
+// modul apps.js, dan API /api/apps tidak dihapus.
+export const APPS_GAMES_ENABLED = false;
+
 const ALL_NAV: { id: TabId; label: string; icon: LucideIcon; group: NavGroup }[] = [
   { id: "overview", label: "Ringkasan", icon: LayoutDashboard, group: "server" },
   { id: "files", label: "Folder", icon: FolderOpen, group: "server" },
@@ -32,7 +36,9 @@ const ALL_NAV: { id: TabId; label: string; icon: LucideIcon; group: NavGroup }[]
   { id: "konsol", label: "Google & Meta", icon: LayoutGrid, group: "produk" },
 ];
 
-export const NAV = ALL_NAV.filter((n) => n.id !== "mimo" || MIMO_CHAT_ENABLED);
+export const NAV = ALL_NAV.filter(
+  (n) => (n.id !== "mimo" || MIMO_CHAT_ENABLED) && (n.id !== "apps" || APPS_GAMES_ENABLED),
+);
 
 export function tabFromHash(): TabId {
   const raw = window.location.hash.replace(/^#\/?/, "");
