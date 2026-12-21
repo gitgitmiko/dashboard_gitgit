@@ -20,6 +20,7 @@ import * as hermesChat from "./hermes-chat.js";
 import { dbDatabases, dbOverview, dbQueries, dbRows, dbTables } from "./db-monitor.js";
 import { appIcon, appsStatus, deleteAnnouncement, draftAnnouncement, postAnnouncement } from "./apps.js";
 import { automationStatus } from "./cron.js";
+import { deployStatus, runDeploy } from "./deploy.js";
 import { IDEAS, whatifPerformance } from "./ideas.js";
 import { clearReelsCache, facebookReels, fbGroupCaption, fbGroups, fbGroupsChange } from "./facebook.js";
 import { clearThreadsCache, threadsCallback, threadsConnectUrl, threadsDraft, threadsOverview, threadsProducts, threadsReplies, threadsUpload } from "./threads.js";
@@ -2360,6 +2361,27 @@ const server = createServer(async (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
       sendJson(res, 200, { ok: true, ...(await automationStatus()) });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+
+  // Deploy otomatis (scripts/auto-deploy.sh): status repo, riwayat, log, dan "Cek sekarang". Modul: deploy.js
+  if (path === `${base}/api/deploy` && req.method === "GET") {
+    if (!requireAuth(req, res)) return;
+    try {
+      sendJson(res, 200, { ok: true, ...(await deployStatus()) });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+  if (path === `${base}/api/deploy/run` && req.method === "POST") {
+    if (!requireAuth(req, res)) return;
+    try {
+      await runDeploy();
+      sendJson(res, 200, { ok: true });
     } catch (err) {
       sendJson(res, 500, { ok: false, message: err.message });
     }

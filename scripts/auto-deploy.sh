@@ -10,8 +10,7 @@ PENDING=~/.cache/auto-deploy   # service yang restart-nya ditunda karena sedang 
 mkdir -p "$PENDING"
 
 if [ $# -eq 0 ]; then
-  for r in WEBUNIME whatif-automation intro-ekstro gitgitdev-site gitgit3d gitgit_standup \
-           youtube_short_automation cctv-stack gpc-cli scraper-data-gitgit dashboard_gitgit; do
+  for r in $(grep -v '^#' "$(dirname "$0")/auto-deploy.repos"); do
     "$0" "$r" 2>&1 | sed "s/^/[$r] /" || echo "[$r] GAGAL (lihat pesan di atas); dicoba lagi di putaran berikutnya"
   done
   exit 0

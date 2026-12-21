@@ -11,6 +11,7 @@ import { Database } from "@/pages/database";
 import { Files } from "@/pages/files";
 import { Scraper } from "@/pages/scraper";
 import { Cron } from "@/pages/cron";
+import { Deploy } from "@/pages/deploy";
 import { Security } from "@/pages/security";
 import { Sosmed } from "@/pages/sosmed";
 import { Overview } from "@/pages/overview";
@@ -32,6 +33,7 @@ const PAGES: Record<TabId, ComponentType<{ tab: TabId; active: boolean }>> = {
   hermes: HermesChat,
   scraper: Scraper,
   cron: Cron,
+  deploy: Deploy,
   database: Database,
   cctv: Cctv,
   sosmed: Sosmed,
