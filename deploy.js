@@ -1,8 +1,8 @@
 // Tab "Deploy": pantau deploy otomatis (scripts/auto-deploy.sh, timer dashboard-auto-deploy tiap 2 menit).
-// Status tiap repo dari git lokal, riwayat deploy dari journal timer (baris skrip bertag "[repo] ..."),
+// Status tiap repo dari git lokal, riwayat deploy dari ~/.cache/auto-deploy.log (baris skrip bertag "[repo] ..."),
 // dan tombol "Cek sekarang" yang menjalankan service-nya satu kali.
 import { execFile } from "node:child_process";
-import { readdir, readFile } from "node:fs/promises";
+import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ const HOME = homedir();
 const REPOS = join(HOME, "github-repos");
 const UNIT = "dashboard-auto-deploy";
 const PENDING = join(HOME, ".cache/auto-deploy");
+const LOG = join(HOME, ".cache/auto-deploy.log");
 const LIST = join(dirname(fileURLToPath(import.meta.url)), "scripts/auto-deploy.repos");
 
 const run = (cmd, args, opts = {}) => execFileAsync(cmd, args, { timeout: 8000, maxBuffer: 8 << 20, ...opts }).then((r) => r.stdout);
@@ -119,23 +120,25 @@ export function parseEvents(entries) {
   return out;
 }
 
-async function journal(days) {
-  const out = await run(
-    "journalctl",
-    ["--user", "-u", UNIT, "--since", `-${days}d`, "-o", "json", "--output-fields=MESSAGE,_SYSTEMD_INVOCATION_ID", "--no-pager"],
-    { timeout: 10000 },
-  ).catch(() => "");
-  return out
+/** Baris log skrip "<epoch µs>\t<id jalan>\t[repo] pesan", dalam bentuk entri journal yang dibaca parseEvents. */
+async function readLog(days) {
+  // Cukup ekor berkas: log hanya bertambah saat ada kejadian (commit baru, gagal, dilewati).
+  const size = (await stat(LOG).catch(() => ({ size: 0 }))).size;
+  const fh = size ? await open(LOG) : null;
+  let text = "";
+  if (fh) {
+    const len = Math.min(size, 4 << 20);
+    const buf = Buffer.alloc(len);
+    await fh.read(buf, 0, len, size - len);
+    await fh.close();
+    text = buf.toString("utf8");
+  }
+  const since = (Date.now() - days * 86400e3) * 1000;
+  return text
     .split("\n")
-    .filter(Boolean)
-    .map((l) => {
-      try {
-        return JSON.parse(l);
-      } catch {
-        return null;
-      }
-    })
-    .filter(Boolean);
+    .map((l) => l.split("\t"))
+    .filter((p) => p.length >= 3 && Number(p[0]) >= since)
+    .map(([us, run, ...msg]) => ({ __REALTIME_TIMESTAMP: us, _SYSTEMD_INVOCATION_ID: run, MESSAGE: msg.join("\t") }));
 }
 
 async function timerStatus() {
@@ -160,7 +163,7 @@ async function timerStatus() {
 
 export async function deployStatus(days = 14) {
   const pending = (await readdir(PENDING).catch(() => [])).map((service) => ({ service, repo: SERVICE_REPO[service] ?? "dashboard_gitgit" }));
-  const [names, timer, entries] = await Promise.all([repoNames(), timerStatus(), journal(days)]);
+  const [names, timer, entries] = await Promise.all([repoNames(), timerStatus(), readLog(days)]);
   const repos = await Promise.all(names.map((n) => repoStatus(n, pending)));
   const events = parseEvents(entries).slice(0, 200);
   // Daftar commit yang ikut ter-deploy (dari git lokal, sudah di-pull).
@@ -172,8 +175,6 @@ export async function deployStatus(days = 14) {
       }),
   );
   const log = entries
-    // Baris systemd "Starting/Finished" tiap 2 menit hanya derau; "Failed ..." tetap tampil.
-    .filter((e) => typeof e.MESSAGE === "string" && !/^(Starting|Finished) dashboard-auto-deploy/.test(e.MESSAGE))
     .slice(-300)
     .map((e) => ({ at: Number(e.__REALTIME_TIMESTAMP) / 1000, msg: e.MESSAGE }));
   return { timer, repos, events, log, days };

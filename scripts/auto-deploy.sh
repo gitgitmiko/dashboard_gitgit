@@ -2,16 +2,25 @@
 # Deploy otomatis semua repo yang jalan di server: kalau origin/<branch> punya commit baru, pull (fast-forward),
 # build/install bila perlu, lalu restart service yang kodenya berubah.
 # Dijalankan tiap 2 menit oleh ~/.config/systemd/user/dashboard-auto-deploy.timer.
-# Log: journalctl --user -u dashboard-auto-deploy
+# Log: ~/.cache/auto-deploy.log (dibaca tab Deploy), juga journalctl --user -u dashboard-auto-deploy
 # Tanpa argumen: proses semua repo, masing-masing di proses terpisah supaya satu gagal tidak menghentikan lainnya.
 set -euo pipefail
 REPOS=~/github-repos
 PENDING=~/.cache/auto-deploy   # service yang restart-nya ditunda karena sedang bekerja
-mkdir -p "$PENDING"
+DONE=~/.cache/auto-deploy-done   # per repo: commit terakhir yang semua langkah deploy-nya selesai
+LOG=~/.cache/auto-deploy.log
+mkdir -p "$PENDING" "$DONE"
 
 if [ $# -eq 0 ]; then
+  run=${INVOCATION_ID:-manual-$$}
   for r in $(grep -v '^#' "$(dirname "$0")/auto-deploy.repos"); do
-    "$0" "$r" 2>&1 | sed "s/^/[$r] /" || echo "[$r] GAGAL (lihat pesan di atas); dicoba lagi di putaran berikutnya"
+    out=$("$0" "$r" 2>&1) || out="${out:+$out$'\n'}GAGAL (lihat pesan di atas); dicoba lagi di putaran berikutnya"
+    [ -n "$out" ] || continue
+    # Ditulis dari proses ini (bukan lewat pipe ke sed): baris dari proses berumur pendek kehilangan atribusi unit di journal.
+    while IFS= read -r l; do
+      echo "[$r] $l"
+      printf '%s\t%s\t[%s] %s\n' "$(date +%s%6N)" "$run" "$r" "$l" >>"$LOG"
+    done <<<"$out"
   done
   exit 0
 fi
@@ -26,7 +35,7 @@ restart() {
   cg=$(systemctl --user show -p ControlGroup --value "$s")
   pids=$(cat "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null || true)
   if [ -n "$pids" ] && [ "${2:-}" != now ]; then
-    read -r young old < <(ps -o etimes= -p $pids | sort -n | sed -n '1p;$p' | tr '\n' ' ')
+    read -r young old <<<"$(ps -o etimes= -p $pids | sort -n | sed -n '1p;$p' | paste -sd' ')"
     if [ "$((old - young))" -gt 5 ]; then
       touch "$PENDING/$s"; echo "Restart $s ditunda: sedang bekerja"; return
     fi
@@ -44,17 +53,21 @@ done
 
 branch=$(git branch --show-current)
 git fetch --quiet origin "$branch"
-old=$(git rev-parse HEAD)
+head=$(git rev-parse HEAD)
 new=$(git rev-parse "origin/$branch")
-[ "$old" = "$new" ] && exit 0
+# Dihitung dari deploy terakhir yang selesai, bukan HEAD: kalau langkah sesudah pull gagal, putaran berikutnya mengulangnya.
+old=$(cat "$DONE/$repo" 2>/dev/null || echo "$head")
+git cat-file -e "$old^{commit}" 2>/dev/null || old=$head
+[ "$old" = "$new" ] && [ "$head" = "$new" ] && exit 0
 
-# Commit lokal yang belum di-push (atau cabang menyimpang): jangan diutak-atik, biar manusia yang beresin.
-if ! git merge-base --is-ancestor HEAD "origin/$branch"; then
-  echo "Lewati: HEAD lokal ${old:0:7} bukan leluhur origin/$branch ${new:0:7}"
-  exit 0
+if [ "$head" != "$new" ]; then
+  # Commit lokal yang belum di-push (atau cabang menyimpang): jangan diutak-atik, biar manusia yang beresin.
+  if ! git merge-base --is-ancestor HEAD "origin/$branch"; then
+    echo "Lewati: HEAD lokal ${head:0:7} bukan leluhur origin/$branch ${new:0:7}"
+    exit 0
+  fi
+  git pull --ff-only --quiet origin "$branch"   # gagal kalau file yang diubah lokal ikut berubah di remote
 fi
-
-git pull --ff-only --quiet origin "$branch"   # gagal kalau file yang diubah lokal ikut berubah di remote
 echo "Pull ${old:0:7} -> ${new:0:7}: $(git log -1 --format=%s)"
 CHANGED=$(git diff --name-only "$old" "$new")
 changed() { grep -qE "$1" <<<"$CHANGED"; }
@@ -100,4 +113,4 @@ case $repo in
     restart dashboard-gitgit now   # sesi terminal/Remote Claude tersambung lagi sendiri
     ;;
 esac
-true
+echo "$new" >"$DONE/$repo"

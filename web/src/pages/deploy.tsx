@@ -292,7 +292,7 @@ export function Deploy({ active }: { active: boolean }) {
         <CardHeader>
           <div>
             <CardTitle>Log mentah</CardTitle>
-            <CardDescription className="mt-1.5">Output skrip deploy dari journal (journalctl --user -u dashboard-auto-deploy), tanpa baris start/selesai tiap 2 menit. Terbaru di atas.</CardDescription>
+            <CardDescription className="mt-1.5">Output skrip deploy (~/.cache/auto-deploy.log), 300 baris terakhir. Terbaru di atas.</CardDescription>
           </div>
         </CardHeader>
         <CardContent>
