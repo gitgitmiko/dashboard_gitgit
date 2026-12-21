@@ -124,6 +124,11 @@ function threadsPostArgs(p) {
   if (images.length) a.push("--image", images.join(","));
   if (p.link) a.push("--link", String(p.link));
   if (String(p.firstReply || "").trim()) a.push("--first-reply", ttext(p.firstReply));
+  const topic = String(p.topic || "").trim().replace(/^#/, "");
+  if (topic) {
+    if (topic.length > 50 || /[.&]/.test(topic)) throw bad('Topik 1–50 karakter, tanpa "." dan "&"');
+    a.push("--topic", topic);
+  }
   a.push("--reply-control", pick(p.replyControl || "everyone", ["everyone", "accounts_you_follow", "mentioned_only"], "siapa yang bisa membalas"));
   return a;
 }

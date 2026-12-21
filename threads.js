@@ -17,6 +17,12 @@ const SITE_DIR = process.env.GITGITDEV_SITE_DIR || join(HOME, "github-repos", "g
 const MEDIA_DIR = process.env.THREADS_MEDIA_DIR || join(HOME, "github-repos", "n8n", "media", "public", "threads");
 const MEDIA_URL = process.env.THREADS_MEDIA_URL || "https://media.gitgitmiko.my.id/media/threads";
 const TOKEN = join(HOME, ".config", "gpc-cli", "threads.json");
+// product -> app repository, for "build in public" drafts from the commit history
+const REPOS = {
+  valoid: join(HOME, "github-repos", "valoid-mobile"),
+  "dumpling-witch": join(HOME, "github-repos", "slime-breaker"),
+  "fill-and-sign": join(HOME, "github-repos", "gitgit-fillandsign"),
+};
 const TTL = 2 * 60 * 1000;
 
 let cache = null;
@@ -137,8 +143,19 @@ export async function threadsUpload({ name, data }) {
 }
 
 // ---------------------------------------------------------------- AI drafts
-export async function threadsDraft({ brief, product }) {
-  const b = String(brief || "").trim();
+// latest commits of the product's app (date + subject), without pure tooling/version chores
+async function recentCommits(slug) {
+  const repo = REPOS[slug];
+  if (!repo || !existsSync(join(repo, ".git"))) return [];
+  const { stdout } = await run("git", ["-C", repo, "log", "-40", "--date=short", "--format=%ad %s"], { timeout: 10000 });
+  return stdout.split("\n").filter((l) => l && !/^\S+ (chore|ci|build|docs)(\(|:)/i.test(l)).slice(0, 30);
+}
+
+const TOPIC_RULE = `- "topic": satu topic tag Threads (1–50 karakter, tanpa titik dan tanpa "&") yang paling cocok supaya posting masuk feed komunitas yang tepat, misalnya "Valorant", "Game Indie", "Android Developer", "Kereta Api". Pilih topik yang memang ramai dibahas orang Indonesia.`;
+
+export async function threadsDraft({ brief, product, mode }) {
+  const build = mode === "build";
+  const b = String(brief || "").trim() || (build ? "Ceritakan perkembangan terbaru aplikasinya." : "");
   if (!b || b.length > 1500) throw Object.assign(new Error("Tulis brief 1–1500 karakter"), { status: 400 });
   const p = product ? (await loadProducts()).find((x) => x.slug === product) : null;
   if (product && !p) throw Object.assign(new Error("Produk tidak dikenal"), { status: 400 });
@@ -150,7 +167,32 @@ Fitur:\n${p.features.map((f) => `- ${f[0]}: ${f[1]}`).join("\n")}
 Link download/buka: ${p.url}
 ${p.articles.length ? "Artikel panduan di situs:\n" + p.articles.map((a) => `- ${a.title}: ${a.url}`).join("\n") : ""}`
     : "Tidak ada produk tertentu: posting untuk akun @gitgitmiko (developer indie Indonesia, GitgitDev).";
-  const prompt = `Kamu copywriter media sosial untuk akun Threads @gitgitmiko (developer indie Indonesia). Tulis 3 variasi posting Threads dari brief di bawah.
+  if (build && !p) throw Object.assign(new Error("Mode build in public butuh produk"), { status: 400 });
+  const commits = build ? await recentCommits(p.slug) : [];
+  if (build && !commits.length) throw Object.assign(new Error(`Riwayat commit ${p.name} tidak ditemukan`), { status: 400 });
+  const prompt = build
+    ? `Kamu membantu @gitgitmiko, developer indie Indonesia yang membuat ${p.name} sendirian, menulis posting Threads gaya "build in public": cerita jujur di balik layar pembuatan aplikasinya. Tulis 3 variasi dari riwayat perubahan di bawah.
+
+Aturan:
+- Sudut pandang orang pertama ("aku"), santai, jujur, seperti developer yang bercerita ke sesama, BUKAN iklan.
+- Baris pertama HOOK (maksimal 90 karakter): masalah/bug yang dihadapi, keputusan sulit, angka, atau momen lucu.
+- Lalu cerita singkat: apa masalahnya, apa yang dicoba, apa yang dipelajari. Terjemahkan istilah teknis ke bahasa yang dipahami pemain biasa.
+- Akhiri dengan pertanyaan yang mengajak pembaca berbagi pendapat atau pengalaman.
+- Maksimal 450 karakter, boleh baris baru, maksimal 2 emoji, tanpa hashtag.
+- Hanya cerita yang benar-benar ada di riwayat perubahan dan fakta produk; jangan mengarang angka, jumlah pengguna, atau pendapatan. Jangan menyebut versi atau kode versi. Jangan menyebut AI.
+- "firstReply": balasan pertama singkat berisi link ${p.name} untuk yang penasaran (maksimal 200 karakter).
+${TOPIC_RULE}
+- Tiap variasi mengambil cerita atau sudut yang berbeda.
+Balas HANYA JSON: {"variants": [{"angle": "...", "text": "...", "firstReply": "...", "topic": "..."}]}
+
+${facts}
+
+Riwayat perubahan ${p.name} (tanggal, ringkasan, terbaru di atas):
+${commits.join("\n")}
+
+Arahan tambahan dari pemilik akun:
+${b}`
+    : `Kamu copywriter media sosial untuk akun Threads @gitgitmiko (developer indie Indonesia). Tulis 3 variasi posting Threads dari brief di bawah.
 
 Aturan:
 - Bahasa Indonesia santai seperti orang ngobrol di Threads, sapa pembaca dengan "kamu"/"kalian". Tidak terdengar seperti iklan.
@@ -161,7 +203,8 @@ Aturan:
 - JANGAN mengarang fitur, angka, harga, rating, atau klaim yang tidak ada di fakta produk. Jangan menyebut model AI.
 - Jangan taruh link di posting utama; link download masuk ke "firstReply" (balasan pertama), singkat, maksimal 200 karakter.
 - Tiap variasi memakai sudut berbeda (misalnya: masalah → solusi, cerita pengalaman, pertanyaan polling).
-Balas HANYA JSON: {"variants": [{"angle": "nama sudut singkat", "text": "...", "firstReply": "..."}]}
+${TOPIC_RULE}
+Balas HANYA JSON: {"variants": [{"angle": "nama sudut singkat", "text": "...", "firstReply": "...", "topic": "..."}]}
 
 ${facts}
 
@@ -169,7 +212,12 @@ Brief dari pemilik akun:
 ${b}`;
   const out = await claudeJson(prompt, SITE_DIR, 180_000);
   const variants = (out.variants || [])
-    .map((v) => ({ angle: String(v.angle || "").slice(0, 60), text: String(v.text || "").trim(), firstReply: String(v.firstReply || "").trim() }))
+    .map((v) => ({
+      angle: String(v.angle || "").slice(0, 60),
+      text: String(v.text || "").trim(),
+      firstReply: String(v.firstReply || "").trim(),
+      topic: String(v.topic || "").replace(/^#/, "").replace(/[.&]/g, "").trim().slice(0, 50),
+    }))
     .filter((v) => v.text);
   if (!variants.length) throw new Error("Draf kosong dari Claude");
   return { variants, product: p ? { slug: p.slug, name: p.name, url: p.url } : null };

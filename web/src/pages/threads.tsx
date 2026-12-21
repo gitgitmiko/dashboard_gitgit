@@ -17,7 +17,7 @@ type Post = { id: string; text?: string; media_type: string; media_url?: string;
 type Queued = { id: string; at: string; text: string; images: string[]; first_reply: string | null; status: string; permalink?: string; error?: string };
 type Overview = { connected: boolean; updated?: string; me?: Me; posts?: Post[] | { error: string }; queue: Queued[] };
 type Product = { slug: string; name: string; tagline: string; url: string; features: string[]; images: { name: string; url: string }[]; articles: { title: string; url: string }[] };
-type Variant = { angle: string; text: string; firstReply: string };
+type Variant = { angle: string; text: string; firstReply: string; topic?: string };
 type Reply = { id: string; text?: string; username: string; timestamp: string; permalink?: string; hide_status?: string };
 
 const num = (n?: number) => (n == null ? "—" : n.toLocaleString("id-ID"));
@@ -28,6 +28,17 @@ const wibNow = (plusMin = 60) => {
   const d = new Date(Date.now() + plusMin * 60000);
   return new Date(d.getTime() + 7 * 3600000).toISOString().slice(0, 16);
 };
+// Busy hours on Threads Indonesia: lunch and evening. Next occurrence of HH:MM in WIB as "YYYY-MM-DDTHH:MM".
+const PRIME = ["12:00", "19:00", "20:30"];
+function nextWib(hm: string) {
+  const now = wibNow(0);
+  const today = now.slice(0, 11) + hm;
+  if (today > now) return today;
+  const d = new Date(Date.parse(now.slice(0, 10) + "T00:00:00Z") + 86400000);
+  return d.toISOString().slice(0, 11) + hm;
+}
+// 00:00–06:59 WIB: most people sleep, a post there gets few views
+const quietHour = (local: string) => Number(local.slice(11, 13)) < 7;
 
 /** Sosmed → Threads @gitgitmiko: akun, buat posting (draf AI, gambar, jadwal), antrean, riwayat + insight, balasan. */
 export function ThreadsPage({ active }: { active: boolean }) {
@@ -141,6 +152,8 @@ function AccountCard({ me, onRefresh, busy }: { me?: Me; onRefresh: () => void; 
 function Composer({ onDone }: { onDone: () => void }) {
   const products = useQuery({ queryKey: ["threads-products"], queryFn: () => api<{ products: Product[] }>("/api/threads/products").then((r) => r.products) });
   const [product, setProduct] = useState("valoid");
+  const [mode, setMode] = useState<"promo" | "build">("promo");
+  const [topic, setTopic] = useState("");
   const [brief, setBrief] = useState("");
   const [variants, setVariants] = useState<Variant[]>([]);
   const [text, setText] = useState("");
@@ -150,7 +163,7 @@ function Composer({ onDone }: { onDone: () => void }) {
   const [at, setAt] = useState(wibNow());
   const p = products.data?.find((x) => x.slug === product);
   const draft = useMutation({
-    mutationFn: () => postJson<{ variants: Variant[] }>("/api/threads/draft", { brief, product: product || null }),
+    mutationFn: () => postJson<{ variants: Variant[] }>("/api/threads/draft", { brief, product: product || null, mode }),
     onSuccess: (r) => setVariants(r.variants),
   });
   const upload = useMutation({
@@ -166,8 +179,9 @@ function Composer({ onDone }: { onDone: () => void }) {
     onSuccess: (r) => setImages((x) => [...x, r.url].slice(0, 10)),
   });
   const toggle = (u: string) => setImages((x) => (x.includes(u) ? x.filter((y) => y !== u) : [...x, u].slice(0, 10)));
-  const params = { text, firstReply, image: images.join(","), replyControl };
-  const tooLong = len(text) > 500 || len(firstReply) > 500;
+  const params = { text, firstReply, image: images.join(","), replyControl, topic };
+  const badTopic = topic.length > 50 || /[.&]/.test(topic);
+  const tooLong = len(text) > 500 || len(firstReply) > 500 || badTopic;
 
   return (
     <Card className="gap-4">
@@ -188,18 +202,27 @@ function Composer({ onDone }: { onDone: () => void }) {
               ))}
               <option value="">Tanpa produk (umum)</option>
             </NativeSelect>
+            <NativeSelect value={mode} onChange={(e) => setMode(e.target.value as "promo" | "build")} className="w-48">
+              <option value="promo">Mode: Promosi</option>
+              <option value="build">Mode: Build in public</option>
+            </NativeSelect>
             {p && <ExtLink href={p.url}>Link produk</ExtLink>}
           </div>
+          {mode === "build" && <p className="text-xs text-muted-foreground">Cerita di balik layar dari riwayat commit aplikasinya. Brief boleh kosong.</p>}
           <textarea
             value={brief}
             onChange={(e) => setBrief(e.target.value)}
             rows={3}
             maxLength={1500}
-            placeholder="Brief, mis.: promosi Valoid Hub untuk pemain yang sering solo queue; ajak orang cerita pengalaman mabar"
+            placeholder={
+              mode === "build"
+                ? "Opsional, mis.: fokus ke perbaikan login, ceritakan kenapa susah"
+                : "Brief, mis.: promosi Valoid Hub untuk pemain yang sering solo queue; ajak orang cerita pengalaman mabar"
+            }
             className="rounded-md border bg-background p-2 text-sm"
           />
           <div className="flex items-center gap-2">
-            <Button size="sm" disabled={!brief.trim() || draft.isPending} onClick={() => draft.mutate()}>
+            <Button size="sm" disabled={(mode === "promo" && !brief.trim()) || (mode === "build" && !product) || draft.isPending} onClick={() => draft.mutate()}>
               {draft.isPending ? "Membuat draf… (±30 detik)" : "Buat draf AI"}
             </Button>
             <ErrText>{draft.error?.message}</ErrText>
@@ -213,6 +236,7 @@ function Composer({ onDone }: { onDone: () => void }) {
                   </Badge>
                   <p className="text-sm whitespace-pre-line">{v.text}</p>
                   {v.firstReply && <p className="text-xs whitespace-pre-line text-muted-foreground">↳ {v.firstReply}</p>}
+                  {v.topic && <p className="text-xs text-primary">Topik: {v.topic}</p>}
                   <Button
                     size="xs"
                     variant="outline"
@@ -220,6 +244,7 @@ function Composer({ onDone }: { onDone: () => void }) {
                     onClick={() => {
                       setText(v.text);
                       setFirstReply(v.firstReply);
+                      setTopic(v.topic || "");
                     }}
                   >
                     Pakai draf ini
@@ -239,6 +264,14 @@ function Composer({ onDone }: { onDone: () => void }) {
           <label className="text-sm font-medium">Balasan pertama (opsional, mis. link download)</label>
           <textarea value={firstReply} onChange={(e) => setFirstReply(e.target.value)} rows={2} className="rounded-md border bg-background p-2 text-sm" />
           <p className={`text-xs ${len(firstReply) > 500 ? "text-destructive" : "text-muted-foreground"}`}>{len(firstReply)}/500 · diposting otomatis sebagai balasan Anda sendiri</p>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-sm font-medium">Topik (topic tag)</label>
+          <Input value={topic} onChange={(e) => setTopic(e.target.value.replace(/^#/, ""))} placeholder="mis. Valorant, Game Indie, Android Developer" maxLength={50} className="h-8 max-w-sm text-sm" />
+          <p className={`text-xs ${badTopic ? "text-destructive" : "text-muted-foreground"}`}>
+            {badTopic ? 'Maksimal 50 karakter, tanpa "." dan "&"' : "Memasukkan posting ke feed komunitas topik itu. Satu topik per posting."}
+          </p>
         </div>
 
         <div className="flex flex-col gap-2">
@@ -293,12 +326,32 @@ function Composer({ onDone }: { onDone: () => void }) {
               <option value="mentioned_only">Hanya yang disebut</option>
             </NativeSelect>
           </div>
-          <GpcAction action="threads.post" params={params} variant="secondary" disabled={!text.trim() || tooLong} title="Posting ke Threads sekarang" description="Pratinjau dulu, lalu Jalankan sungguhan untuk memposting.">
+          <GpcAction
+            action="threads.post"
+            params={params}
+            variant="secondary"
+            disabled={!text.trim() || tooLong}
+            title="Posting ke Threads sekarang"
+            description={
+              quietHour(wibNow(0))
+                ? `Sekarang ${wibNow(0).slice(11, 16)} WIB, jam sepi: pertimbangkan Jadwalkan ke jam ramai (12.00, 19.00, 20.30).`
+                : "Pratinjau dulu, lalu Jalankan sungguhan untuk memposting."
+            }
+          >
             Posting sekarang
           </GpcAction>
           <div className="flex flex-col gap-1">
             <label className="text-xs text-muted-foreground">Jadwal (WIB)</label>
             <Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} className="h-8 w-52 text-xs" />
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[11px] text-muted-foreground">Jam ramai:</span>
+              {PRIME.map((hm) => (
+                <Button key={hm} size="xs" variant={at.slice(11, 16) === hm ? "secondary" : "ghost"} onClick={() => setAt(nextWib(hm))}>
+                  {hm}
+                </Button>
+              ))}
+            </div>
+            {quietHour(at) && <p className="text-[11px] text-warning">Jam {at.slice(11, 16)} WIB sepi; pilih jam ramai agar lebih banyak dilihat.</p>}
           </div>
           <GpcAction
             action="threads.schedule"
