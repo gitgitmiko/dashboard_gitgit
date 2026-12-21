@@ -10,7 +10,11 @@ export const NAV_GROUPS: { id: NavGroup; label: string }[] = [
   { id: "produk", label: "Produk" },
 ];
 
-export const NAV: { id: TabId; label: string; icon: LucideIcon; group: NavGroup }[] = [
+// Menu MiMo Chat disembunyikan karena langganan MiMo berhenti. Ubah ke true (dan set MIMO_CHAT_ENABLED=1
+// di .env server) untuk menyalakannya lagi; halaman dan modulnya tidak dihapus.
+export const MIMO_CHAT_ENABLED = false;
+
+const ALL_NAV: { id: TabId; label: string; icon: LucideIcon; group: NavGroup }[] = [
   { id: "overview", label: "Ringkasan", icon: LayoutDashboard, group: "server" },
   { id: "files", label: "Folder", icon: FolderOpen, group: "server" },
   { id: "terminal", label: "Terminal", icon: SquareTerminal, group: "server" },
@@ -26,6 +30,8 @@ export const NAV: { id: TabId; label: string; icon: LucideIcon; group: NavGroup 
   { id: "apps", label: "Apps and Games", icon: Gamepad2, group: "produk" },
   { id: "konsol", label: "Google & Meta", icon: LayoutGrid, group: "produk" },
 ];
+
+export const NAV = ALL_NAV.filter((n) => n.id !== "mimo" || MIMO_CHAT_ENABLED);
 
 export function tabFromHash(): TabId {
   const raw = window.location.hash.replace(/^#\/?/, "");

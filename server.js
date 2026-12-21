@@ -106,6 +106,9 @@ const CCTV_FILE_RE = /^\d{2}-\d{2}-\d{2}\.mp4$/;
 const MAX_TERM = 16;
 // Folder project yang ditawarkan di tab Remote Claude (satu tombol per repo git).
 const REPOS_DIR = resolve(process.env.REMOTE_REPOS_DIR || join(HOME, "github-repos"));
+// Tab MiMo Chat dimatikan bawaannya (langganan MiMo berhenti 2026-12-21). Set MIMO_CHAT_ENABLED=1 di .env
+// untuk menyalakan API-nya lagi, dan MIMO_CHAT_ENABLED di web/src/nav.ts untuk menunya. Kode mimo-chat.js tetap ada.
+const MIMO_CHAT_ENABLED = process.env.MIMO_CHAT_ENABLED === "1";
 const TERM_BUFFER_MAX = 1024 * 1024;
 const sessions = new Map();
 const SESSION_MS = 12 * 60 * 60 * 1000;
@@ -1895,6 +1898,10 @@ const server = createServer(async (req, res) => {
   // MiMo Chat: a coding agent per repo on the MiMo Token Plan. Module: mimo-chat.js
   if (path.startsWith(`${base}/api/mimo/`)) {
     if (!requireAuth(req, res)) return;
+    if (!MIMO_CHAT_ENABLED) {
+      sendJson(res, 404, { ok: false, message: "MiMo Chat sedang dimatikan" });
+      return;
+    }
     const sub = path.slice(`${base}/api/mimo`.length);
     try {
       const repos = await listRepos(REPOS_DIR);
@@ -2733,8 +2740,10 @@ server.listen(PORT, HOST, () => {
   }
   // Run MiMo yang terputus oleh restart juga dilanjutkan lagi: history tersimpan tiap langkah,
   // jadi cukup lanjutkan tool loop dari status terakhir (lihat mimo-chat.js resumeInterrupted).
-  listRepos(REPOS_DIR)
-    .then((repos) => mimoResume(repos))
-    .then((names) => names.length && console.log(`MiMo tersambung lagi: ${names.join(", ")}`))
-    .catch((err) => console.error("Gagal memulihkan run MiMo:", err.message));
+  if (MIMO_CHAT_ENABLED) {
+    listRepos(REPOS_DIR)
+      .then((repos) => mimoResume(repos))
+      .then((names) => names.length && console.log(`MiMo tersambung lagi: ${names.join(", ")}`))
+      .catch((err) => console.error("Gagal memulihkan run MiMo:", err.message));
+  }
 });
