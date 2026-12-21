@@ -12,6 +12,7 @@ import { Files } from "@/pages/files";
 import { Scraper } from "@/pages/scraper";
 import { Cron } from "@/pages/cron";
 import { Deploy } from "@/pages/deploy";
+import { Services } from "@/pages/services";
 import { Security } from "@/pages/security";
 import { Sosmed } from "@/pages/sosmed";
 import { Overview } from "@/pages/overview";
@@ -34,6 +35,7 @@ const PAGES: Record<TabId, ComponentType<{ tab: TabId; active: boolean }>> = {
   scraper: Scraper,
   cron: Cron,
   deploy: Deploy,
+  services: Services,
   database: Database,
   cctv: Cctv,
   sosmed: Sosmed,

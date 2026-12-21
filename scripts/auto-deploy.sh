@@ -18,6 +18,7 @@ if [ $# -eq 0 ]; then
     [ -n "$out" ] || continue
     # Ditulis dari proses ini (bukan lewat pipe ke sed): baris dari proses berumur pendek kehilangan atribusi unit di journal.
     while IFS= read -r l; do
+      [ -n "${l// }" ] || continue
       echo "[$r] $l"
       printf '%s\t%s\t[%s] %s\n' "$(date +%s%6N)" "$run" "$r" "$l" >>"$LOG"
     done <<<"$out"
@@ -43,11 +44,27 @@ restart() {
   rm -f "$PENDING/$s"
   systemctl --user try-restart "$s"; echo "Restart $s"
 }
+# Repo ber-Docker (punya docker-compose.yml buatan kita): image diberi tag commit lalu container diganti.
+# 5 image terakhir disimpan supaya bisa rollback dari tab Layanan dashboard.
+docker_deploy() {
+  local tag=${new:0:7} img
+  export TAG=$tag
+  img=$(docker compose config --images | head -1)
+  img=${img%:*}
+  # docker build biasa (buildx tidak terpasang): peringatannya hanya derau, output ditampilkan kalau build gagal.
+  local out
+  if ! out=$(docker build -q -t "$img:$tag" . 2>&1); then echo "$out"; return 1; fi
+  docker compose --progress quiet up -d --no-build
+  docker tag "$img:$tag" "$img:latest"
+  echo "Container $img -> $tag"
+  docker image ls "$img" --format '{{.Tag}}' | grep -vx -e latest -e "$tag" | tail -n +5 |
+    while read -r old; do docker image rm "$img:$old" >/dev/null 2>&1 || true; done
+}
 for f in "$PENDING"/*; do   # coba lagi restart yang tertunda
   [ -e "$f" ] || continue
   case "$repo:${f##*/}" in
     whatif-automation:whatif|intro-ekstro:intro-ekstro-api|gitgit3d:gitgit3d|WEBUNIME:webunime|\
-    cctv-stack:cctv-notifier|cctv-stack:ptz-guard|gitgitdev-site:gitgitdev-site) restart "${f##*/}" ;;
+    cctv-stack:cctv-notifier|cctv-stack:ptz-guard) restart "${f##*/}" ;;
   esac
 done
 
@@ -86,8 +103,8 @@ case $repo in
   intro-ekstro)
     changed '^pipeline/serve\.py$' && restart intro-ekstro-api
     ;;
-  gitgitdev-site)      # ExecStartPre service menjalankan build.py
-    restart gitgitdev-site
+  gitgitdev-site)      # Docker sejak 2026-12-21 (build.py jalan saat build image); unit systemd lama dimatikan
+    docker_deploy
     ;;
   gitgit3d)
     changed '^(app|engine|web)/' && restart gitgit3d

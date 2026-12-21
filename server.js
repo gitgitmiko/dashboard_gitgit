@@ -21,6 +21,7 @@ import { dbDatabases, dbOverview, dbQueries, dbRows, dbTables } from "./db-monit
 import { appIcon, appsStatus, deleteAnnouncement, draftAnnouncement, postAnnouncement } from "./apps.js";
 import { automationStatus } from "./cron.js";
 import { deployStatus, runDeploy } from "./deploy.js";
+import { serviceAction, serviceLogs, servicesStatus } from "./services.js";
 import { IDEAS, whatifPerformance } from "./ideas.js";
 import { clearReelsCache, facebookReels, fbGroupCaption, fbGroups, fbGroupsChange } from "./facebook.js";
 import { clearThreadsCache, threadsCallback, threadsConnectUrl, threadsDraft, threadsOverview, threadsProducts, threadsReplies, threadsUpload } from "./threads.js";
@@ -2363,6 +2364,22 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, { ok: true, ...(await automationStatus()) });
     } catch (err) {
       sendJson(res, 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+
+  // Layanan: container Docker + service systemd --user, aksi restart/stop/start/rollback dan log. Modul: services.js
+  if (path.startsWith(`${base}/api/services`)) {
+    if (!requireAuth(req, res)) return;
+    const sub = path.slice(`${base}/api/services`.length);
+    try {
+      if (sub === "" && req.method === "GET") return sendJson(res, 200, { ok: true, ...(await servicesStatus()) });
+      if (sub === "/logs" && req.method === "GET")
+        return sendJson(res, 200, { ok: true, ...(await serviceLogs(url.searchParams.get("kind"), url.searchParams.get("name"), url.searchParams.get("lines"))) });
+      if (sub === "/action" && req.method === "POST") return sendJson(res, 200, { ok: true, ...(await serviceAction(JSON.parse((await readBody(req)) || "{}"))) });
+      sendJson(res, 404, { ok: false, message: "Tidak ditemukan" });
+    } catch (err) {
+      sendJson(res, err.status || 500, { ok: false, message: err.stderr?.trim().split("\n").pop() || err.message });
     }
     return;
   }

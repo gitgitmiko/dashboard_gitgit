@@ -74,7 +74,6 @@ const SERVICE_REPO = {
   webunime: "WEBUNIME",
   "cctv-notifier": "cctv-stack",
   "ptz-guard": "cctv-stack",
-  "gitgitdev-site": "gitgitdev-site",
 };
 
 /** Satu jalan skrip per repo = satu kejadian; jalan yang tidak menghasilkan output (tidak ada commit baru) tidak tercatat. */
