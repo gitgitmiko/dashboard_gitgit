@@ -21,7 +21,7 @@ import { dbDatabases, dbOverview, dbQueries, dbRows, dbTables } from "./db-monit
 import { appIcon, appsStatus, deleteAnnouncement, draftAnnouncement, postAnnouncement } from "./apps.js";
 import { automationStatus } from "./cron.js";
 import { IDEAS, whatifPerformance } from "./ideas.js";
-import { clearReelsCache, facebookReels } from "./facebook.js";
+import { clearReelsCache, facebookReels, fbGroupCaption, fbGroups, fbGroupsChange } from "./facebook.js";
 import { clearThreadsCache, threadsCallback, threadsConnectUrl, threadsDraft, threadsOverview, threadsProducts, threadsReplies, threadsUpload } from "./threads.js";
 import { afterAction as gpcAfterAction, finishLogin as gpcFinishLogin, getJob as gpcJob, overview as gpcOverview, refresh as gpcRefresh, runAction as gpcAction, vncPort as gpcVncPort } from "./gpc.js";
 import { connect as netConnect } from "node:net";
@@ -2293,6 +2293,30 @@ const server = createServer(async (req, res) => {
           throw httpError(400, "JSON tidak valid");
         }
         return sendJson(res, 200, { ok: true, ...(sub === "/draft" ? await threadsDraft(body) : await threadsUpload(body)) });
+      }
+      sendJson(res, 404, { ok: false, message: "Tidak ditemukan" });
+    } catch (err) {
+      sendJson(res, err.status || 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+
+  // Bagikan Reels ke grup Facebook secara manual (daftar grup, catatan, caption AI): GET /api/sosmed/facebook/groups,
+  // POST /api/sosmed/facebook/groups {action: add|remove|shared, ...}, POST /api/sosmed/facebook/groups/caption {reel, group}
+  if (path.startsWith(`${base}/api/sosmed/facebook/groups`)) {
+    if (!requireAuth(req, res)) return;
+    const sub = path.slice(`${base}/api/sosmed/facebook/groups`.length);
+    try {
+      if (sub === "" && req.method === "GET") return sendJson(res, 200, { ok: true, ...(await fbGroups()) });
+      if ((sub === "" || sub === "/caption") && req.method === "POST") {
+        if (!String(req.headers["content-type"] || "").startsWith("application/json")) return sendJson(res, 415, { ok: false, message: "Harus JSON" });
+        let body;
+        try {
+          body = JSON.parse((await readBody(req)) || "{}");
+        } catch {
+          throw httpError(400, "JSON tidak valid");
+        }
+        return sendJson(res, 200, { ok: true, result: sub === "" ? await fbGroupsChange(body) : await fbGroupCaption(body) });
       }
       sendJson(res, 404, { ok: false, message: "Tidak ditemukan" });
     } catch (err) {

@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Camera, Gamepad2, TrainFront, Swords, SquarePlay, Clapperboard, AtSign } from "lucide-react";
+import { Camera, Gamepad2, TrainFront, Swords, SquarePlay, Clapperboard, AtSign, Share2 } from "lucide-react";
 import { DateFilter, ErrText, ExtLink, PostBadge, Thumb } from "@/components/automation";
 import { SubTabs, type SubTabDef } from "@/components/subtabs";
 import { ErrorNote, LogView, PageSizeSelect, Pager, RefreshButton, StatCard } from "@/components/common";
@@ -12,7 +12,7 @@ import { api, qs } from "@/lib/api";
 import { fmtShort } from "@/lib/format";
 import { Whatif } from "@/pages/whatif";
 import { IntroEkstro } from "@/pages/introekstro";
-import { FacebookReels } from "@/pages/facebook";
+import { FacebookReels, GroupShare } from "@/pages/facebook";
 import { ThreadsPage } from "@/pages/threads";
 
 type Slot = {
@@ -333,7 +333,10 @@ function Youtube({ active }: { active: boolean }) {
 }
 
 // Facebook: Reels Andai Kereta dari gpc-cli (bukan scraper-social-api), satu sub-tab per halaman.
-const FACEBOOKS: SubTabDef<"andaikereta">[] = [{ id: "andaikereta", label: "Andai Kereta", icon: TrainFront, Page: FacebookReels }];
+const FACEBOOKS: SubTabDef<"andaikereta" | "groups">[] = [
+  { id: "andaikereta", label: "Andai Kereta", icon: TrainFront, Page: FacebookReels },
+  { id: "groups", label: "Bagikan ke grup", icon: Share2, Page: GroupShare },
+];
 
 function FacebookTab({ active }: { active: boolean }) {
   return <SubTabs tabs={FACEBOOKS} storageKey="dg-sosmed-facebook" active={active} />;
