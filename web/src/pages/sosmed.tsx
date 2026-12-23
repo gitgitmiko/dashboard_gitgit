@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Camera, Gamepad2, TrainFront, Swords, SquarePlay, Clapperboard, AtSign, Share2 } from "lucide-react";
+import { Camera, Gamepad2, TrainFront, SquarePlay, Clapperboard, AtSign, Share2 } from "lucide-react";
 import { DateFilter, ErrText, ExtLink, PostBadge, Thumb } from "@/components/automation";
 import { SubTabs, type SubTabDef } from "@/components/subtabs";
 import { ErrorNote, LogView, PageSizeSelect, Pager, RefreshButton, StatCard } from "@/components/common";
@@ -11,7 +11,6 @@ import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableR
 import { api, qs } from "@/lib/api";
 import { fmtShort } from "@/lib/format";
 import { Whatif } from "@/pages/whatif";
-import { IntroEkstro } from "@/pages/introekstro";
 import { FacebookReels, GroupShare } from "@/pages/facebook";
 import { ThreadsPage } from "@/pages/threads";
 
@@ -323,9 +322,8 @@ function Instagram({ active }: { active: boolean }) {
 }
 
 // Isi tab YouTube: tiap channel/pipeline punya pemantauannya sendiri (jadwal, riwayat video, log service).
-const YOUTUBES: SubTabDef<"whatif" | "introekstro">[] = [
+const YOUTUBES: SubTabDef<"whatif">[] = [
   { id: "whatif", label: "Andai Kereta", icon: TrainFront, Page: Whatif },
-  { id: "introekstro", label: "Intro vs Ekstro", icon: Swords, Page: IntroEkstro },
 ];
 
 function Youtube({ active }: { active: boolean }) {

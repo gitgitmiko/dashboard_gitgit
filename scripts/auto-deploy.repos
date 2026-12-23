@@ -1,7 +1,6 @@
 # Repo yang dideploy otomatis oleh auto-deploy.sh (satu per baris, folder di ~/github-repos). Dibaca juga tab Deploy.
 WEBUNIME
 whatif-automation
-intro-ekstro
 gitgitdev-site
 gitgit3d
 gitgit_standup

@@ -63,7 +63,7 @@ docker_deploy() {
 for f in "$PENDING"/*; do   # coba lagi restart yang tertunda
   [ -e "$f" ] || continue
   case "$repo:${f##*/}" in
-    whatif-automation:whatif|intro-ekstro:intro-ekstro-api|gitgit3d:gitgit3d|WEBUNIME:webunime|\
+    whatif-automation:whatif|gitgit3d:gitgit3d|WEBUNIME:webunime|\
     cctv-stack:cctv-notifier|cctv-stack:ptz-guard) restart "${f##*/}" ;;
   esac
 done
@@ -99,9 +99,6 @@ case $repo in
     ;;
   whatif-automation)   # skrip pipeline lain dipanggil sebagai proses baru, cukup di-pull
     changed '^pipeline/server\.py$' && restart whatif
-    ;;
-  intro-ekstro)
-    changed '^pipeline/serve\.py$' && restart intro-ekstro-api
     ;;
   gitgitdev-site)      # Docker sejak 2026-12-21 (build.py jalan saat build image); unit systemd lama dimatikan
     docker_deploy

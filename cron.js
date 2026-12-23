@@ -16,7 +16,6 @@ const MAX_TIMELINE = 8; // job yang jalan lebih sering dari ini per hari masuk "
 
 // Job crontab yang dikenal: log-nya, channel-nya, dan apakah log-nya berformat produksi ("=== tgl jam" / "... lewati").
 const KNOWN = [
-  { re: /intro-ekstro\/pipeline.*siapkan\.py/, log: "intro-ekstro/pipeline/logs/siapkan.log", channel: "Intro vs Ekstro", what: "Pindai folder episode + metadata YouTube" },
   { re: /konten-arsip\.py/, log: () => join(HOME, "cron/konten-arsip.log"), channel: "Arsip", what: "Salin konten ke files.gitgitmiko.my.id" },
   { re: /run_scrape\.sh/, log: () => join(REPOS, `scraper-data-gitgit/data/logs/scrape-${wibDay()}.log`), channel: "Scraper", what: "Scrape data" },
   { re: /run-catalog-watch\.sh/, log: () => join(HOME, "cron/scraper/scraper.log"), channel: "WEBUNIME", what: "Pantau katalog" },

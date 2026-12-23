@@ -69,7 +69,6 @@ async function repoStatus(name, pending) {
 // Restart yang tertunda: berkas ~/.cache/auto-deploy/<service>; pemetaan service → repo sama dengan auto-deploy.sh.
 const SERVICE_REPO = {
   whatif: "whatif-automation",
-  "intro-ekstro-api": "intro-ekstro",
   gitgit3d: "gitgit3d",
   webunime: "WEBUNIME",
   "cctv-notifier": "cctv-stack",

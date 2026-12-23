@@ -100,9 +100,6 @@ const SOCIAL_API_KEY = process.env.SOCIAL_API_KEY || "";
 // API monitoring "Apa yang terjadi jika" (whatif-automation, service whatif); dibaca read-only.
 const WHATIF_API_URL = (process.env.WHATIF_API_URL || "http://172.18.0.1:8798").replace(/\/+$/, "");
 const WHATIF_API_TOKEN = process.env.WHATIF_API_TOKEN || "";
-// Upload YouTube "Intro vs Ekstro" (intro-ekstro/pipeline, service intro-ekstro-api); dibaca read-only.
-// Token dibaca dari pipeline/.env milik pipeline itu sendiri, jadi tidak perlu disalin ke .env dashboard.
-const IVE_DIR = resolve(process.env.IVE_PIPELINE_DIR || join(HOME, "github-repos", "intro-ekstro", "pipeline"));
 const CCTV_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CCTV_FILE_RE = /^\d{2}-\d{2}-\d{2}\.mp4$/;
 const MAX_TERM = 16;
@@ -295,7 +292,6 @@ const KNOWN_PORTS = {
   8554: "Frigate — restream RTSP kamera (go2rtc)",
   8555: "Frigate — WebRTC live view kamera",
   8798: "What If — API pipeline whatif-automation",
-  8799: "Intro vs Ekstro — API upload YouTube untuk n8n (service intro-ekstro-api)",
   8971: "Frigate — NVR/deteksi objek CCTV (cctv.gitgitmiko.my.id)",
   20128: "9router — router/proxy model AI (9router.gitgitmiko.my.id)",
   20241: "cloudflared — metrik tunnel Cloudflare",
@@ -1346,28 +1342,10 @@ async function focusOverview(params) {
   return { ...ov, ...stats, last, next: upcoming.sort((x, y) => x.at.localeCompare(y.at))[0] || null };
 }
 
-// Pipeline YouTube yang dipantau lewat endpoint /api/monitor/* (Intro vs Ekstro punya endpoint sendiri, di bawah).
+// Pipeline YouTube yang dipantau lewat endpoint /api/monitor/*.
 const YT_MONITORS = {
   whatif: { url: WHATIF_API_URL, token: WHATIF_API_TOKEN, tokenName: "WHATIF_API_TOKEN", name: "Apa yang terjadi jika", service: "whatif" },
 };
-
-/** GET ke API pipeline Intro vs Ekstro; tokennya dibaca dari pipeline/.env setiap kali (berkas kecil). */
-async function iveFetch(apiPath) {
-  let env;
-  try {
-    env = Object.fromEntries((await readFile(join(IVE_DIR, ".env"), "utf8")).split("\n").filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1).trim()]));
-  } catch {
-    throw httpError(503, `pipeline/.env Intro vs Ekstro tidak terbaca (${IVE_DIR})`);
-  }
-  try {
-    return await fetch(`http://${env.IVE_API_HOST || "172.18.0.1"}:${env.IVE_API_PORT || "8799"}${apiPath}`, {
-      headers: { "X-Token": env.IVE_API_TOKEN || "" },
-      signal: AbortSignal.timeout(10000),
-    });
-  } catch {
-    throw httpError(502, "API Intro vs Ekstro tidak bisa dihubungi (service intro-ekstro-api mati?)");
-  }
-}
 
 async function fetchMonitor(mon, endpoint, params = new URLSearchParams()) {
   if (!mon.token) throw httpError(503, `${mon.tokenName} belum di-set di .env dashboard`);
@@ -2594,36 +2572,6 @@ const server = createServer(async (req, res) => {
     try {
       const data = await fetchMonitor(YT_MONITORS[monMatch[1]], monMatch[2], url.searchParams);
       sendJson(res, 200, { ok: true, ...data });
-    } catch (err) {
-      sendJson(res, err.status || 502, { ok: false, message: err.message });
-    }
-    return;
-  }
-
-  // Intro vs Ekstro: jadwal tayang tiap video, thumbnail dari folder episode, dan log pipeline (tab Sosmed → YouTube).
-  const iveMatch = /^\/api\/introekstro\/(plan|logs|thumb\/([\w-]+))$/.exec(path.slice(base.length));
-  if (path.startsWith(base) && iveMatch && req.method === "GET") {
-    if (!requireAuth(req, res)) return;
-    try {
-      if (iveMatch[1] === "logs") {
-        const lines = Math.max(20, Math.min(1000, Number(url.searchParams.get("lines")) || 200));
-        const out = [];
-        for (const name of ["api", "siapkan"]) {
-          const text = await readFile(join(IVE_DIR, "logs", `${name}.log`), "utf8").catch(() => "");
-          // hanya baris bertanggal (peringatan pustaka whisper dibuang), diberi label sumbernya sesudah jamnya
-          for (const l of text.split("\n").slice(-4 * lines)) if (/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /.test(l)) out.push(`${l.slice(0, 19)} [${name}] ${l.slice(20)}`);
-        }
-        sendJson(res, 200, { ok: true, lines: out.sort().slice(-lines) });
-        return;
-      }
-      const up = await iveFetch(iveMatch[2] ? `/api/videos/${iveMatch[2]}/thumb` : "/api/plan");
-      if (!up.ok) throw httpError(up.status === 404 ? 404 : 502, up.status === 404 ? "Tidak ditemukan" : `API Intro vs Ekstro error ${up.status}`);
-      if (!iveMatch[2]) {
-        sendJson(res, 200, { ok: true, ...(await up.json()) });
-        return;
-      }
-      res.writeHead(200, { "Content-Type": up.headers.get("content-type") || "image/png", "Cache-Control": "private, max-age=600" });
-      Readable.fromWeb(up.body).on("error", () => res.destroy()).pipe(res);
     } catch (err) {
       sendJson(res, err.status || 502, { ok: false, message: err.message });
     }
