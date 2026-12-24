@@ -72,7 +72,7 @@ if __name__ == "__main__":  # self-check tanpa WA sungguhan
     sent = []
     subprocess.run = lambda args, **kw: (sent.append(args[-1]), type("R", (), {"returncode": 0})())[1]
     os.environ["WA_TARGET"] = "whatsapp:tes@g.us"
-    catat("whatif", "ai", "Claude gagal, dijawab MiMo")              # bukan darurat: tanpa WA
+    catat("whatif", "ai", "Claude gagal, dijawab model gratis")              # bukan darurat: tanpa WA
     catat("whatif", "suara-piper", "suara darurat Piper", darurat=True)
     catat("whatif", "suara-piper", "suara darurat Piper lagi", darurat=True)  # dalam 6 jam: tanpa WA
     catat("kaiara", "suara-piper", "jenis sama, channel lain", darurat=True)

@@ -75,8 +75,6 @@ type Roles = { settings: Record<string, Record<string, string>>; defaults: Recor
 const AI: Record<string, string> = {
   "claude:sonnet": "Claude Sonnet",
   "claude:opus": "Claude Opus",
-  "mimo:pro": "MiMo Pro",
-  "mimo:flash": "MiMo Flash",
   hermes: "Hermes",
 };
 const CHANNEL: [string, string][] = [["whatif", "Andai Kereta"]];
@@ -108,7 +106,7 @@ function RolesCard({ active }: { active: boolean }) {
         <div>
           <CardTitle>AI cadangan</CardTitle>
           <CardDescription className="mt-1.5">
-            Riset dan naskah dikerjakan Claude Opus. Kalau Opus gagal (limit/error), pilihan di bawah yang menggantikan, lalu Claude Sonnet, MiMo Pro, dan
+            Riset dan naskah dikerjakan Claude Opus. Kalau Opus gagal (limit/error), pilihan di bawah yang menggantikan, lalu Claude Sonnet, dan
             terakhir model gratis lewat 9router. Berlaku langsung, tanpa restart.
           </CardDescription>
         </div>

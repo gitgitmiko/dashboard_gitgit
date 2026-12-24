@@ -13,7 +13,6 @@ import os
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -23,16 +22,14 @@ from cadangan import catat  # noqa: E402
 CONFIG = Path(os.getenv("PERAN_AI_FILE", Path.home() / ".config" / "gitgit-studio" / "peran-ai.json"))
 CHANNELS = ("standup", "kaiara", "whatif")
 DEFAULTS = {"riset": "claude:sonnet", "penulis": "claude:sonnet", "juri": "claude:opus", "cek": "claude:opus"}
-CHOICES = ("claude:sonnet", "claude:opus", "mimo:pro", "mimo:flash", "hermes")
-MIMO_MODELS = {"pro": "mimo-v2.6-pro", "flash": "mimo-v2.6-flash"}
-# Cadangan terakhir bila Claude gangguan: perusahaan lain (Xiaomi), lalu model gratis lewat 9router (Google dll).
-FALLBACK = ("claude:sonnet", "mimo:pro", "router")
+CHOICES = ("claude:sonnet", "claude:opus", "hermes")
+# Cadangan terakhir bila Claude gangguan: model gratis lewat 9router (Google dll).
+FALLBACK = ("claude:sonnet", "router")
 ROUTER_MODELS = ("gemini/gemini-3.6-flash", "gemini/gemini-3.8-flash", "model-free")
-DASHBOARD_ENV = Path(__file__).resolve().parent.parent / ".env"  # MIMO_API_KEY / MIMO_BASE_URL dashboard
+DASHBOARD_ENV = Path(__file__).resolve().parent.parent / ".env"  # LLM_API_KEY / LLM_BASE_URL dashboard
 CLAUDE = Path.home() / ".local" / "bin" / "claude"
 HERMES = Path.home() / ".local" / "bin" / "hermes"
 SCRATCH = Path.home() / ".cache" / "peran-ai"  # cwd Claude: jangan ikut memuat CLAUDE.md repo mana pun
-USAGE_FILE = Path.home() / ".config" / "gitgit-studio" / "mimo-usage.jsonl"
 
 
 def log(*a):
@@ -74,27 +71,6 @@ def _claude(model, system, user, web, timeout):
     return r.stdout
 
 
-def _mimo(model, system, user, timeout):
-    """MiMo Token Plan (tanpa web search). Pemakaian token dicatat ke statistik MiMo dashboard."""
-    base = (_env("MIMO_BASE_URL") or "https://token-plan-sgp.xiaomimimo.com/v1").rstrip("/")
-    name = MIMO_MODELS[model]
-    body = json.dumps({"model": name, "temperature": 0.7, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}).encode()
-    req = urllib.request.Request(f"{base}/chat/completions", data=body, headers={"Authorization": f"Bearer {_env('MIMO_API_KEY')}", "Content-Type": "application/json"})
-    try:
-        res = json.loads(urllib.request.urlopen(req, timeout=timeout).read())
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"MiMo {name}: {e.code} {e.read()[:200]!r}") from e
-    u = res.get("usage") or {}
-    try:
-        with open(USAGE_FILE, "a") as f:
-            f.write(json.dumps({"t": int(time.time() * 1000), "source": "peran-ai", "model": name, "in": u.get("prompt_tokens", 0),
-                                "out": u.get("completion_tokens", 0), "cached": (u.get("prompt_tokens_details") or {}).get("cached_tokens", 0),
-                                "reasoning": (u.get("completion_tokens_details") or {}).get("reasoning_tokens", 0)}) + "\n")
-    except OSError:
-        pass
-    return res["choices"][0]["message"]["content"]
-
-
 def _router(system, user, timeout):
     """Model gratis lewat 9router lokal (tanpa web search); coba tiap model sampai ada yang menjawab."""
     base = (_env("LLM_BASE_URL") or "http://127.0.0.1:20128/v1").rstrip("/")
@@ -123,12 +99,10 @@ def _hermes(system, user, timeout):
 
 
 def call(choice, system, user, web=False, timeout=900):
-    """Teks jawaban dari satu pilihan AI ("claude:opus", "mimo:pro", "hermes", ...)."""
+    """Teks jawaban dari satu pilihan AI ("claude:opus", "hermes", "router")."""
     kind, _, model = choice.partition(":")
     if kind == "claude":
         return _claude(model, system, user, web, timeout)
-    if kind == "mimo":
-        return _mimo(model, system, user, timeout)
     if kind == "router":
         return _router(system, user, timeout)
     if kind == "hermes":
@@ -170,20 +144,20 @@ if __name__ == "__main__":  # self-check tanpa memanggil AI sungguhan
 
     CONFIG = Path(tempfile.mkdtemp()) / "peran.json"
     assert settings()["whatif"]["juri"] == "claude:opus"
-    CONFIG.write_text(json.dumps({"standup": {"juri": "mimo:pro", "riset": "ngawur"}}))
+    CONFIG.write_text(json.dumps({"standup": {"juri": "hermes", "riset": "ngawur"}}))
     s = settings()
-    assert s["standup"]["juri"] == "mimo:pro" and s["standup"]["riset"] == "claude:sonnet" and s["kaiara"]["juri"] == "claude:opus"
+    assert s["standup"]["juri"] == "hermes" and s["standup"]["riset"] == "claude:sonnet" and s["kaiara"]["juri"] == "claude:opus"
     seen = []
 
     def fake(choice, system, user, web=False, timeout=0):
         seen.append(choice)
-        if choice == "mimo:pro":
+        if choice == "hermes":
             raise RuntimeError("limit")
         return 'teks pembuka {"nilai": [9, 7]} penutup'
 
     call = fake
     data, who = ask_json("standup", "juri", "s", "u")
-    assert data == {"nilai": [9, 7]} and who == "claude:opus" and seen == ["mimo:pro", "claude:opus"]
+    assert data == {"nilai": [9, 7]} and who == "claude:opus" and seen == ["hermes", "claude:opus"]
     seen.clear()
 
     def opus_limit(choice, system, user, web=False, timeout=0):
@@ -193,17 +167,17 @@ if __name__ == "__main__":  # self-check tanpa memanggil AI sungguhan
         return '{"nilai": [1]}'
 
     call = opus_limit
-    assert ask_json("standup", "juri", "s", "u")[1] == "claude:sonnet" and seen == ["mimo:pro", "claude:opus", "claude:sonnet"]
+    assert ask_json("standup", "juri", "s", "u")[1] == "claude:sonnet" and seen == ["hermes", "claude:opus", "claude:sonnet"]
     seen.clear()
 
     def claude_down(choice, system, user, web=False, timeout=0):
         seen.append(choice)
-        if choice.startswith("claude") or choice == "mimo:pro":
+        if choice.startswith("claude"):
             raise RuntimeError("down")
         return '{"ok": 1}'
 
     call = claude_down
-    assert ask_json("kaiara", "penulis", "s", "u") == ({"ok": 1}, "router") and seen == ["claude:sonnet", "mimo:pro", "router"]
+    assert ask_json("kaiara", "penulis", "s", "u") == ({"ok": 1}, "router") and seen == ["claude:sonnet", "router"]
     call = fake
     seen.clear()
     data, who = ask_json("kaiara", "juri", "s", "u")
