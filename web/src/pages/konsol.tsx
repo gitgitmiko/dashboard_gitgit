@@ -904,7 +904,7 @@ function GcpFirebase({ p }: { p: GcpProject }) {
             params={{ project: p.id, topic, title: title.trim(), text: text.trim() }}
             disabled={!topic || !title.trim() || !text.trim()}
             title={`Push ke topic ${topic}`}
-            description="Pratinjau hanya memvalidasi pesan di Google. Kalau dijalankan, notifikasi langsung muncul di HP semua pelanggan topic ini."
+            description={`Pratinjau hanya memvalidasi pesan di Google. Kalau dijalankan, notifikasi langsung muncul di HP semua pelanggan topic ini.${/^konten-baru-(film|series|anime)$/.test(topic) ? " Dikirim dalam format push konten baru app WEBUNIME (ikut setelan on/off di app)." : ""}`}
           >
             Kirim push
           </GpcAction>

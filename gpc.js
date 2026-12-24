@@ -258,7 +258,10 @@ export const ACTIONS = {
     check: (p, c) => {
       const topic = String(p.topic || "").trim();
       if (!/^[a-zA-Z0-9-_.~%]{1,200}$/.test(topic)) throw bad("topic: huruf, angka, -_.~%");
-      return ["gcp", "fcm", "--project", inList(p.project, firebaseProjects(c), "project Firebase"), "--topic", topic, "--title", gcpText(p.title, "Judul", 100), "--text", gcpText(p.text, "Isi", 500)];
+      // the WEBUNIME app builds "konten baru" notifications itself from a data-only message (respects its on/off setting)
+      const kind = topic.match(/^konten-baru-(film|series|anime)$/)?.[1];
+      const data = kind ? ["--data", JSON.stringify({ type: "new_content", kind, count: "1" })] : [];
+      return ["gcp", "fcm", "--project", inList(p.project, firebaseProjects(c), "project Firebase"), "--topic", topic, "--title", gcpText(p.title, "Judul", 100), "--text", gcpText(p.text, "Isi", 500), ...data];
     },
   },
   "gcp.users": { svc: "gcp", readOnly: true, label: (p) => `Pengguna Auth ${p.project}`, check: (p, c) => ["gcp", "users", "--project", inList(p.project, firebaseProjects(c), "project Firebase"), "--limit", "100"] },
