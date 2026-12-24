@@ -49,7 +49,8 @@ restart() {
 docker_deploy() {
   local tag=${new:0:7} img
   export TAG=$tag
-  img=$(docker compose config --images | head -1)
+  # Hanya service yang di-build dari repo ini; compose juga bisa berisi image jadi seperti mysql.
+  img=$(docker compose config --format json | jq -er 'first(.services[] | select(.build)).image')
   img=${img%:*}
   # docker build biasa (buildx tidak terpasang): peringatannya hanya derau, output ditampilkan kalau build gagal.
   local out
@@ -104,6 +105,9 @@ case $repo in
     docker_deploy
     ;;
   gitgit-fillandsign)  # Docker (project fillandsign); database di volume fillandsign_data tidak tersentuh
+    docker_deploy
+    ;;
+  laci-gitgit)         # Docker (project laci); database di volume laci_db dan foto nota di laci_receipts tidak tersentuh
     docker_deploy
     ;;
   gitgit3d)

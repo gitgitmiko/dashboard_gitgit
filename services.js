@@ -52,7 +52,8 @@ async function dockerApps() {
     // Bisa di-rollback kalau dibangun deploy otomatis: compose di repo kita dengan image bertag ${TAG} (= commit, lihat auto-deploy.sh).
     const files = labels["com.docker.compose.project.config_files"];
     const composeText = repoOf(dir) && files ? (await Promise.all(files.split(",").map((f) => readFile(f, "utf8").catch(() => "")))).join("\n") : "";
-    const managed = /image:\s*\S+:\$\{TAG/.test(composeText);
+    // Dicek per image: container lain di compose yang sama (mis. mysql) tidak ikut dianggap buatan deploy otomatis.
+    const managed = composeText.includes(`image: ${imgName}:\${TAG`);
     let versions = [];
     if (managed) {
       const ls = await out("docker", ["image", "ls", imgName, "--format", "{{.Tag}}\t{{.CreatedAt}}\t{{.ID}}"]);
