@@ -85,10 +85,10 @@ def gimana_jadinya():
         folder = m and ("Cadangan" if m[4] == "cadangan" else f"{m[1]}-{m[2]}")
         names = {safe(f"{m[1]}-{m[2]}-{m[3]} {m[4]}{tag} - {c.get('judul_asli')}") for tag in ("", " (mekanisme)", " (cerita)", " (horor)")} if m else ()
         video = next((v for n in names if (v := YT / "Video" / folder / n / (n + ".mp4")).exists()), None)
-        for key, label in (("facebook", "Facebook"), ("tiktok", "TikTok")):
+        for key, label in (("facebook", "Facebook"), ("tiktok", "TikTok"), ("threads", "Threads")):
             x = c.get(key)
             if video and x:
-                write(f"{x['judul']}\n\n{x['deskripsi']}\n\n{' '.join(x['hashtag'])}\n", video.parent / (label + ".txt"))
+                write("\n\n".join(t for t in (x.get("judul"), x["deskripsi"], " ".join(x["hashtag"])) if t) + "\n", video.parent / (label + ".txt"))
     # 3D world previews (shorts/out/dunia: the railway world tour and its contact sheet) and style tests
     for f in sorted((root / "shorts" / "out" / "dunia").glob("*")):
         if f.suffix.lower() in (".mp4", ".jpg") and not f.name.endswith(".part"):
