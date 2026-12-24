@@ -58,7 +58,8 @@ docker_deploy() {
   docker compose --progress quiet up -d --no-build
   docker tag "$img:$tag" "$img:latest"
   echo "Container $img -> $tag"
-  docker image ls "$img" --format '{{.Tag}}' | grep -vx -e latest -e "$tag" | tail -n +5 |
+  # || true: pada deploy pertama belum ada image lama, dan itu bukan kegagalan.
+  docker image ls "$img" --format '{{.Tag}}' | { grep -vx -e latest -e "$tag" || true; } | tail -n +5 |
     while read -r old; do docker image rm "$img:$old" >/dev/null 2>&1 || true; done
 }
 for f in "$PENDING"/*; do   # coba lagi restart yang tertunda
