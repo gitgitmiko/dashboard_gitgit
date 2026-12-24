@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { Banknote, Megaphone, Search, Smartphone, Boxes, KeyRound } from "lucide-react";
+import { Banknote, Megaphone, Search, Smartphone, Boxes, KeyRound, Cloud } from "lucide-react";
 import { ErrText, ExtLink } from "@/components/automation";
 import { GpcAction, GpcLogin, JobList, type GpcJob } from "@/components/gpc-action";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { ErrorNote, RefreshButton } from "@/components/common";
 import { SubTabs, type SubTabDef } from "@/components/subtabs";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +13,7 @@ import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableR
 import { api, postJson } from "@/lib/api";
 import { fmtShort } from "@/lib/format";
 
-type Svc = "play" | "admob" | "adsense" | "search" | "meta" | "ai";
+type Svc = "play" | "admob" | "adsense" | "search" | "meta" | "ai" | "gcp";
 type Entry<T> = { at?: string; ms?: number; data: T | null; error: string | null; errorAt?: string; expired?: boolean } | null;
 type Issue = { title: string; summary: string; evidence: string[]; howToFix?: string; url: string };
 type PlayApp = {
@@ -42,10 +43,10 @@ type Gpc = {
   jobs: (Omit<GpcJob, "lines"> & { last: string })[];
 };
 
-const LABEL: Record<Svc, string> = { play: "Play Console", admob: "AdMob", adsense: "AdSense", search: "Search Console", meta: "Meta for Developers", ai: "AI Studio (Gemini API key)" };
+const LABEL: Record<Svc, string> = { play: "Play Console", admob: "AdMob", adsense: "AdSense", search: "Search Console", meta: "Meta for Developers", ai: "AI Studio (Gemini API key)", gcp: "Google Cloud / Firebase" };
 // which account each service signs in with (one Google account for the four Google products)
-// ai has no browser login: it uses the gcloud CLI login on the server
-const SITE: Record<Svc, "google" | "facebook" | null> = { play: "google", admob: "google", adsense: "google", search: "google", meta: "facebook", ai: null };
+// ai and gcp have no browser login: they use the gcloud CLI login on the server
+const SITE: Record<Svc, "google" | "facebook" | null> = { play: "google", admob: "google", adsense: "google", search: "google", meta: "facebook", ai: null, gcp: null };
 
 function useGpc(active: boolean) {
   return useQuery({
@@ -725,6 +726,240 @@ function AiContent({ projects, keys }: { projects: AiProject[]; keys: AiKey[] })
   );
 }
 
+type GcpApp = { platform: "android" | "ios" | "web"; appId: string; name: string; id: string; sha?: string[] };
+type GcpInfo = {
+  error?: string;
+  billing?: boolean | null;
+  enabledApis: number;
+  apps: GcpApp[];
+  auth: { methods: string[]; authorizedDomains: string[]; users: number | null; _error?: string };
+  firestore: { id: string; location: string }[];
+  realtimeDatabase: { url: string; state: string }[];
+};
+type GcpProject = { id: string; name: string; number: string; created: string; billing: boolean | null; firebase: boolean; info?: GcpInfo };
+
+function GcpPage({ active }: { active: boolean }) {
+  return (
+    <ServiceCard<GcpProject[]> svc="gcp" active={active} description="Project Google Cloud dan Firebase lewat Google Cloud API (login gcloud)">
+      {(projects) => <GcpContent projects={projects} />}
+    </ServiceCard>
+  );
+}
+
+const billingText = (b: boolean | null) => (b == null ? "billing ?" : b ? "billing aktif" : "tanpa billing");
+
+function GcpContent({ projects }: { projects: GcpProject[] }) {
+  const firebase = projects.filter((p) => p.firebase);
+  const [sel, setSel] = useState(firebase[0]?.id || "");
+  const p = firebase.find((x) => x.id === sel);
+  return (
+    <div className="flex flex-col gap-4">
+      <GcpCreate />
+      {firebase.length > 0 && (
+        <div className="mx-2 rounded-lg border p-3">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <p className="text-sm font-medium">Project Firebase</p>
+            <NativeSelect value={sel} onChange={(e) => setSel(e.target.value)} aria-label="Project Firebase" className="w-full sm:w-auto">
+              {firebase.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name} ({x.id})
+                </option>
+              ))}
+            </NativeSelect>
+            {p && <ExtLink href={`https://console.firebase.google.com/project/${p.id}/overview`}>Firebase console</ExtLink>}
+          </div>
+          {p && <GcpFirebase key={p.id} p={p} />}
+        </div>
+      )}
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Project</TableHead>
+            <TableHead className="hidden sm:table-cell">Billing</TableHead>
+            <TableHead>Aksi</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {!projects.length && <TableEmpty cols={3}>Tidak ada project</TableEmpty>}
+          {projects.map((x) => (
+            <TableRow key={x.id}>
+              <TableCell className="align-top">
+                <p className="text-sm font-medium">
+                  {x.name} {x.firebase && <Badge variant="secondary">Firebase</Badge>}
+                </p>
+                <p className="font-mono text-[11px] break-all text-muted-foreground">{x.id}</p>
+                <p className="text-xs text-muted-foreground">
+                  dibuat {x.created}
+                  <span className="sm:hidden"> · {billingText(x.info?.billing ?? x.billing)}</span>
+                </p>
+              </TableCell>
+              <TableCell className="hidden align-top text-sm sm:table-cell">{billingText(x.info?.billing ?? x.billing)}</TableCell>
+              <TableCell className="align-top">
+                <div className="flex flex-wrap gap-1.5">
+                  <GpcLogs project={x.id} />
+                  <ExtLink href={`https://console.cloud.google.com/welcome?project=${x.id}`}>Console</ExtLink>
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+function GcpCreate() {
+  const [id, setId] = useState("");
+  const [name, setName] = useState("");
+  const [fb, setFb] = useState(true);
+  const okId = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(id);
+  return (
+    <div className="mx-2 rounded-lg border p-3">
+      <p className="mb-2 text-sm font-medium">Buat project baru</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input value={id} onChange={(e) => setId(e.target.value.toLowerCase())} placeholder="ID project" maxLength={30} className="h-7 min-w-40 flex-1 font-mono text-xs sm:w-48 sm:flex-none" aria-label="ID project" />
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama, mis. Laci" maxLength={30} className="h-7 min-w-32 flex-1 text-xs sm:w-40 sm:flex-none" aria-label="Nama project" />
+        <label className="flex items-center gap-1.5 text-xs">
+          <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={fb} onChange={(e) => setFb(e.target.checked)} />
+          Tambah Firebase
+        </label>
+        <GpcAction
+          action="gcp.create"
+          params={{ project: id, name: name.trim(), firebase: fb ? "yes" : "" }}
+          disabled={!okId || name.trim().length < 4}
+          title={`Buat project ${id}`}
+          description="ID project tidak bisa diganti dan tidak bisa dipakai ulang. Kuota akun biasanya ±10–12 project; project yang dihapus tetap terhitung 30 hari."
+        >
+          Buat project
+        </GpcAction>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">ID 6–30 karakter: huruf kecil, angka, tanda -, diawali huruf. Nama 4–30 karakter.</p>
+    </div>
+  );
+}
+
+function GcpFirebase({ p }: { p: GcpProject }) {
+  const i = p.info;
+  const [pkg, setPkg] = useState("");
+  const [appName, setAppName] = useState("");
+  const [path, setPath] = useState("");
+  const [topic, setTopic] = useState("");
+  const [title, setTitle] = useState("");
+  const [text, setText] = useState("");
+  if (!i) return <p className="text-sm text-muted-foreground">Detail belum dibaca. Tekan Muat ulang.</p>;
+  if (i.error) return <ErrText>{i.error}</ErrText>;
+  const android = i.apps.filter((a) => a.platform === "android");
+  const row = (k: string, v: ReactNode) => (
+    <div className="flex flex-wrap gap-x-3 border-t py-1.5 text-sm first:border-t-0">
+      <span className="w-32 shrink-0 text-muted-foreground">{k}</span>
+      <span className="min-w-0 flex-1 break-words">{v}</span>
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        {row("Billing", billingText(i.billing ?? p.billing).replace("tanpa billing", "tanpa billing (Spark, gratis)"))}
+        {row("Auth", i.auth._error ? <ErrText>{i.auth._error}</ErrText> : `${i.auth.users ?? "?"} pengguna · ${i.auth.methods.join(", ") || "belum ada metode login"}`)}
+        {row("Domain login", i.auth.authorizedDomains?.join(", ") || "—")}
+        {row("Firestore", i.firestore.map((d) => `${d.id} · ${d.location}`).join(", ") || "—")}
+        {row("Realtime DB", i.realtimeDatabase.map((d) => `${d.url} · ${d.state === "DISABLED" ? "nonaktif" : d.state}`).join(", ") || "—")}
+        {row("API aktif", i.enabledApis)}
+      </div>
+
+      <div>
+        <p className="mb-1.5 text-sm font-medium">App</p>
+        {!i.apps.length && <p className="text-xs text-muted-foreground">Belum ada app.</p>}
+        {i.apps.map((a) => (
+          <GcpAppRow key={a.appId} project={p.id} a={a} />
+        ))}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Input value={pkg} onChange={(e) => setPkg(e.target.value.trim())} placeholder="Package, mis. com.gitgit.app" className="h-7 min-w-44 flex-1 font-mono text-xs sm:w-56 sm:flex-none" aria-label="Package Android" />
+          <Input value={appName} onChange={(e) => setAppName(e.target.value)} placeholder="Nama app" maxLength={60} className="h-7 min-w-32 flex-1 text-xs sm:w-40 sm:flex-none" aria-label="Nama app" />
+          <GpcAction action="gcp.add-android" params={{ project: p.id, package: pkg, name: appName.trim() }} disabled={!/^[a-zA-Z]\w*(\.[a-zA-Z]\w*)+$/.test(pkg)} title={`Daftarkan ${pkg}`} description="Package harus sama dengan applicationId di build.gradle; tidak bisa diganti setelah didaftarkan.">
+            Tambah app Android
+          </GpcAction>
+        </div>
+        {android.length > 0 && <p className="mt-1 text-xs text-muted-foreground">google-services.json: ./run.sh gcp android-config &lt;app-id&gt; --project {p.id} di Terminal.</p>}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="w-full text-sm font-medium">Data</p>
+        <GpcAction action="gcp.users" params={{ project: p.id }} readOnly title={`Pengguna Auth · ${p.name}`} description="Email ditampilkan sebagian.">
+          Lihat pengguna
+        </GpcAction>
+        <Input value={path} onChange={(e) => setPath(e.target.value.trim())} placeholder="Path, mis. users (kosong = semua)" className="h-7 min-w-44 flex-1 font-mono text-xs sm:w-64 sm:flex-none" aria-label="Path Firestore" />
+        <GpcAction action="gcp.firestore" params={{ project: p.id, path }} readOnly title={`Firestore · ${path || "koleksi"}`} description="Isi dokumen tampil apa adanya (bisa memuat data pribadi pengguna).">
+          Buka Firestore
+        </GpcAction>
+      </div>
+
+      <div>
+        <p className="mb-1.5 text-sm font-medium">Push notifikasi (FCM)</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input value={topic} onChange={(e) => setTopic(e.target.value.trim())} placeholder="Topic" className="h-7 min-w-40 flex-1 font-mono text-xs sm:w-52 sm:flex-none" aria-label="Topic" />
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Judul" maxLength={100} className="h-7 min-w-32 flex-1 text-xs sm:w-44 sm:flex-none" aria-label="Judul" />
+          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Isi pesan" maxLength={500} className="h-7 min-w-40 flex-1 text-xs" aria-label="Isi" />
+          <GpcAction
+            action="gcp.fcm"
+            params={{ project: p.id, topic, title: title.trim(), text: text.trim() }}
+            disabled={!topic || !title.trim() || !text.trim()}
+            title={`Push ke topic ${topic}`}
+            description="Pratinjau hanya memvalidasi pesan di Google. Kalau dijalankan, notifikasi langsung muncul di HP semua pelanggan topic ini."
+          >
+            Kirim push
+          </GpcAction>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GcpAppRow({ project, a }: { project: string; a: GcpApp }) {
+  const [hash, setHash] = useState("");
+  const h = hash.replace(/:/g, "").toLowerCase();
+  return (
+    <div className="border-t py-2 first:border-t-0">
+      <p className="text-sm">
+        <Badge variant="outline">{a.platform}</Badge> {a.name} <span className="font-mono text-xs text-muted-foreground">{a.id}</span>
+      </p>
+      <p className="font-mono text-[11px] break-all text-muted-foreground">{a.appId}</p>
+      {a.platform === "android" && (
+        <>
+          <p className="font-mono text-[11px] break-all text-muted-foreground">SHA: {a.sha?.length ? a.sha.join(", ") : "belum ada (login Google di app tidak akan jalan)"}</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <Input value={hash} onChange={(e) => setHash(e.target.value.trim())} placeholder="SHA-1 atau SHA-256" className="h-7 min-w-44 flex-1 font-mono text-xs sm:w-80 sm:flex-none" aria-label="Sidik jari" />
+            <GpcAction action="gcp.add-sha" params={{ project, app: a.appId, hash: h }} disabled={!/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(h)} title={`Tambah sidik jari · ${a.name}`}>
+              Tambah SHA
+            </GpcAction>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function GpcLogs({ project }: { project: string }) {
+  const [sev, setSev] = useState("WARNING");
+  const [hours, setHours] = useState("24");
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <NativeSelect value={sev} onChange={(e) => setSev(e.target.value)} aria-label="Level log" className="w-28">
+        <option value="INFO">INFO+</option>
+        <option value="WARNING">WARNING+</option>
+        <option value="ERROR">ERROR+</option>
+      </NativeSelect>
+      <NativeSelect value={hours} onChange={(e) => setHours(e.target.value)} aria-label="Rentang" className="w-24">
+        <option value="24">24 jam</option>
+        <option value="168">7 hari</option>
+        <option value="720">30 hari</option>
+      </NativeSelect>
+      <GpcAction action="gcp.logs" params={{ project, severity: sev, hours }} readOnly title={`Log ${project}`}>
+        Log
+      </GpcAction>
+    </div>
+  );
+}
+
 const SUBTABS: SubTabDef<Svc>[] = [
   { id: "play", label: "Play Console", icon: Smartphone, Page: PlayPage },
   { id: "admob", label: "AdMob", icon: Megaphone, Page: AdmobPage },
@@ -732,6 +967,7 @@ const SUBTABS: SubTabDef<Svc>[] = [
   { id: "search", label: "Search Console", icon: Search, Page: SearchPage },
   { id: "meta", label: "Meta", icon: Boxes, Page: MetaPage },
   { id: "ai", label: "AI Studio", icon: KeyRound, Page: AiPage },
+  { id: "gcp", label: "Google Cloud", icon: Cloud, Page: GcpPage },
 ];
 
 /** Konsol Google & Meta: status semua layanan yang diotomasi gpc-cli (read-only). */

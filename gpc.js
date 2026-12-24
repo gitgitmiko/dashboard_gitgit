@@ -14,7 +14,7 @@ const GPC_DIR = process.env.GPC_CLI_DIR || join(HOME, "github-repos", "gpc-cli")
 const CACHE = join(HOME, ".cache", "dashboard-gitgit", "gpc");
 const STALE = 12 * 3600 * 1000;
 
-export const SERVICES = ["play", "admob", "adsense", "search", "meta", "ai"];
+export const SERVICES = ["play", "admob", "adsense", "search", "meta", "ai", "gcp"];
 
 // One gpc-cli call: JSON on stdout. status/issues exit 2 when one app failed but still print every app.
 function gpc(args, timeout = 180000) {
@@ -65,6 +65,12 @@ const READ = {
       usage: await step("aistudio usage", ["aistudio", "usage", "--days", "30"]).catch((e) => ({ error: e.message })),
     };
   },
+  // Google Cloud / Firebase projects (gcloud login); details only for Firebase projects
+  async gcp(step) {
+    const projects = await step("gcp projects", ["gcp", "projects"]);
+    for (const p of projects) if (p.firebase) p.info = await step(`gcp info ${p.id}`, ["gcp", "info", "--project", p.id]).catch((e) => ({ error: e.message }));
+    return projects;
+  },
 };
 
 // ---------------------------------------------------------------- actions
@@ -109,6 +115,27 @@ function apiList(v) {
   if (!list.length || list.some((x) => !/^[a-z0-9.-]+\.googleapis\.com$/.test(x))) throw Object.assign(new Error("daftar API tidak valid (contoh: generativelanguage.googleapis.com)"), { status: 400 });
   return list.join(",");
 }
+// Google Cloud: projects and Firebase apps must come from the last read; ids/packages follow Google's own rules
+const gcpProjects = (c) => (c.gcp?.data || []).map((p) => p.id);
+const firebaseProjects = (c) => (c.gcp?.data || []).filter((p) => p.firebase).map((p) => p.id);
+function newProjectId(v, c) {
+  const id = String(v || "");
+  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(id)) throw bad("ID project 6–30 karakter: huruf kecil, angka, tanda -; diawali huruf");
+  if (gcpProjects(c).includes(id)) throw bad(`project ${id} sudah ada`);
+  return id;
+}
+function androidApp(p, c) {
+  const proj = (c.gcp?.data || []).find((x) => x.id === String(p.project || ""));
+  const app = (proj?.info?.apps || []).find((a) => a.platform === "android" && a.appId === String(p.app || ""));
+  if (!app) throw bad(`app Android ${p.app} tidak ada di ${p.project} (muat ulang Google Cloud)`);
+  return [app.appId, "--project", proj.id];
+}
+const gcpText = (v, what, max) => {
+  const t = String(v ?? "").trim();
+  if (!t || [...t].length > max || /[\r\n]/.test(t)) throw bad(`${what} 1–${max} karakter, satu baris`);
+  return t;
+};
+
 // Threads: ids are numeric, texts at most 500 characters (gpc-cli checks the rest: URLs, carousel size, times)
 const bad = (m) => Object.assign(new Error(m), { status: 400 });
 const tid = (v) => (/^\d{5,30}$/.test(String(v || "")) ? String(v) : (() => { throw bad("ID Threads tidak valid"); })());
@@ -198,6 +225,59 @@ export const ACTIONS = {
   "threads.hide": { svc: null, label: (p) => `Threads: ${p.unhide ? "tampilkan" : "sembunyikan"} balasan ${p.id}`, check: (p) => ["threads", "hide", tid(p.id), ...(p.unhide ? ["--unhide"] : [])] },
   "threads.delete": { svc: null, label: (p) => `Threads: hapus posting ${p.id}`, check: (p) => ["threads", "delete", tid(p.id)] },
   "threads.refresh": { svc: null, label: () => "Threads: perpanjang token", check: () => ["threads", "refresh"] },
+  "gcp.create": {
+    svc: "gcp",
+    label: (p) => `Google Cloud: buat project ${p.project}${p.firebase === "yes" ? " + Firebase" : ""}`,
+    check: (p, c) => {
+      const name = gcpText(p.name, "Nama project", 30);
+      if (name.length < 4) throw bad("Nama project 4–30 karakter");
+      return ["gcp", "create", "--project", newProjectId(p.project, c), "--name", name, ...(p.firebase === "yes" ? ["--firebase"] : [])];
+    },
+  },
+  "gcp.add-android": {
+    svc: "gcp",
+    label: (p) => `Firebase: daftarkan app Android ${p.package} di ${p.project}`,
+    check: (p, c) => {
+      const pkg = String(p.package || "");
+      if (!/^[a-zA-Z]\w*(\.[a-zA-Z]\w*)+$/.test(pkg)) throw bad("package tidak valid (contoh: com.gitgit.app)");
+      return ["gcp", "add-android", "--project", inList(p.project, firebaseProjects(c), "project Firebase"), "--package", pkg, "--name", gcpText(p.name || pkg, "Nama app", 60)];
+    },
+  },
+  "gcp.add-sha": {
+    svc: "gcp",
+    label: (p) => `Firebase: tambah sidik jari ke ${p.app}`,
+    check: (p, c) => {
+      const h = String(p.hash || "").trim().replace(/:/g, "").toLowerCase();
+      if (!/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(h)) throw bad("sidik jari harus SHA-1 (40 hex) atau SHA-256 (64 hex)");
+      return ["gcp", "add-sha", ...androidApp(p, c), "--key-hash", h];
+    },
+  },
+  "gcp.fcm": {
+    svc: null,
+    label: (p) => `FCM: push ke topic ${p.topic} di ${p.project}`,
+    check: (p, c) => {
+      const topic = String(p.topic || "").trim();
+      if (!/^[a-zA-Z0-9-_.~%]{1,200}$/.test(topic)) throw bad("topic: huruf, angka, -_.~%");
+      return ["gcp", "fcm", "--project", inList(p.project, firebaseProjects(c), "project Firebase"), "--topic", topic, "--title", gcpText(p.title, "Judul", 100), "--text", gcpText(p.text, "Isi", 500)];
+    },
+  },
+  "gcp.users": { svc: "gcp", readOnly: true, label: (p) => `Pengguna Auth ${p.project}`, check: (p, c) => ["gcp", "users", "--project", inList(p.project, firebaseProjects(c), "project Firebase"), "--limit", "100"] },
+  "gcp.firestore": {
+    svc: "gcp",
+    readOnly: true,
+    label: (p) => `Firestore ${p.project}${p.path ? " · " + p.path : ""}`,
+    check: (p, c) => {
+      const path = String(p.path || "").trim().replace(/^\/+|\/+$/g, "");
+      if (path && (!/^[\w.@-]+(\/[\w.@-]+)*$/.test(path) || /(^|\/)\.+(\/|$)/.test(path))) throw bad("path: koleksi atau koleksi/dokumen, mis. users atau users/abc");
+      return ["gcp", "firestore", "--project", inList(p.project, firebaseProjects(c), "project Firebase"), ...(path ? ["--path", path] : []), "--limit", "30"];
+    },
+  },
+  "gcp.logs": {
+    svc: "gcp",
+    readOnly: true,
+    label: (p) => `Log ${p.project} (${p.severity || "WARNING"}+, ${p.hours || 24} jam)`,
+    check: (p, c) => ["gcp", "logs", "--project", inList(p.project, gcpProjects(c), "project"), "--hours", pick(String(p.hours || "24"), ["24", "168", "720"], "rentang"), "--severity", pick(String(p.severity || "WARNING"), ["INFO", "WARNING", "ERROR"], "level"), "--limit", "50"],
+  },
   // Sign in again: Chrome on a virtual display, shown in the dashboard through noVNC (see startLogin)
   "login.google": { svc: null, login: "google", label: () => "Login ulang Google (Play Console, AdMob, AdSense, Search Console)", check: () => ["login"] },
   "login.facebook": { svc: null, login: "facebook", label: () => "Login ulang Facebook (Meta for Developers)", check: () => ["login", "facebook"] },
