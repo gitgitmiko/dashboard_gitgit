@@ -43,6 +43,15 @@ def put(src: Path, dst: Path):
     tmp.replace(dst)
 
 
+def write(text, dst: Path):
+    if dst.exists():
+        return
+    copied.append(str(dst.relative_to(DEST)))
+    if not DRY:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(text, encoding="utf-8")
+
+
 def load(p):
     try:
         return json.loads(Path(p).read_text())
@@ -69,6 +78,17 @@ def gimana_jadinya():
         folder = YT / "Video" / ("Cadangan" if m[4] == "cadangan" else f"{m[1]}-{m[2]}")
         put(d / "final.mp4", folder / (base + ".mp4"))
         put(d / "thumbnail.jpg", folder / (base + ".jpg"))
+    # titles and descriptions for uploading by hand (whatif-automation/shorts/caption_sosmed.py): a text per platform,
+    # named like the video. One already there is left alone, the user may have edited it.
+    for f in sorted((root / "data" / "caption").glob("*.json")):
+        m, c = re.fullmatch(r"(\d{4})(\d\d)(\d\d)-(\w+?)-\w+", f.stem), load(f)
+        folder = m and ("Cadangan" if m[4] == "cadangan" else f"{m[1]}-{m[2]}")
+        names = {safe(f"{m[1]}-{m[2]}-{m[3]} {m[4]}{tag} - {c.get('judul_asli')}") for tag in ("", " (mekanisme)", " (cerita)", " (horor)")} if m else ()
+        video = next((v for n in names if (v := YT / "Video" / folder / (n + ".mp4")).exists()), None)
+        for key, label in (("facebook", "Facebook"), ("tiktok", "TikTok")):
+            x = c.get(key)
+            if video and x:
+                write(f"{x['judul']}\n\n{x['deskripsi']}\n\n{' '.join(x['hashtag'])}\n", YT / "Judul & Deskripsi" / label / folder / (video.stem + ".txt"))
     # 3D world previews (shorts/out/dunia: the railway world tour and its contact sheet) and style tests
     for f in sorted((root / "shorts" / "out" / "dunia").glob("*")):
         if f.suffix.lower() in (".mp4", ".jpg") and not f.name.endswith(".part"):
