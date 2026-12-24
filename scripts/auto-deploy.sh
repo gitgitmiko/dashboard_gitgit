@@ -103,6 +103,9 @@ case $repo in
   gitgitdev-site)      # Docker sejak 2026-12-21 (build.py jalan saat build image); unit systemd lama dimatikan
     docker_deploy
     ;;
+  gitgit-fillandsign)  # Docker (project fillandsign); database di volume fillandsign_data tidak tersentuh
+    docker_deploy
+    ;;
   gitgit3d)
     changed '^(app|engine|web)/' && restart gitgit3d
     ;;
