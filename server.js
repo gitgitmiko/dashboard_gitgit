@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, readFileSync, statSync } from "node:fs";
-import { cp, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, constants, cp, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -13,12 +13,9 @@ import { DatabaseSync } from "node:sqlite";
 import { WebSocketServer } from "ws";
 import { collectCleanup, killCleanup } from "./cleanup.js";
 import { listRepos, remoteStatus, restoreRemoteSessions, startRemote, stopRemote } from "./remote-claude.js";
-import { deleteConversation, saveUpload as mimoUpload, uploadedFile as mimoFile, getConversation, listConversations, MODELS as MIMO_MODELS, resumeInterrupted as mimoResume, sendMessage as mimoSend, stopRun as mimoStop, streamConversation } from "./mimo-chat.js";
-import { usageSummary as mimoUsage } from "./mimo-usage.js";
 import { usageSummary as hermesUsage } from "./hermes-usage.js";
 import * as hermesChat from "./hermes-chat.js";
 import { dbDatabases, dbOverview, dbQueries, dbRows, dbTables } from "./db-monitor.js";
-import { appIcon, appsStatus, deleteAnnouncement, draftAnnouncement, postAnnouncement } from "./apps.js";
 import { automationStatus } from "./cron.js";
 import { deployStatus, runDeploy } from "./deploy.js";
 import { serviceAction, serviceLogs, servicesStatus } from "./services.js";
@@ -105,9 +102,6 @@ const CCTV_FILE_RE = /^\d{2}-\d{2}-\d{2}\.mp4$/;
 const MAX_TERM = 16;
 // Folder project yang ditawarkan di tab Remote Claude (satu tombol per repo git).
 const REPOS_DIR = resolve(process.env.REMOTE_REPOS_DIR || join(HOME, "github-repos"));
-// Tab MiMo Chat dimatikan bawaannya (langganan MiMo berhenti 2026-12-21). Set MIMO_CHAT_ENABLED=1 di .env
-// untuk menyalakan API-nya lagi, dan MIMO_CHAT_ENABLED di web/src/nav.ts untuk menunya. Kode mimo-chat.js tetap ada.
-const MIMO_CHAT_ENABLED = process.env.MIMO_CHAT_ENABLED === "1";
 const TERM_BUFFER_MAX = 1024 * 1024;
 const sessions = new Map();
 const SESSION_MS = 12 * 60 * 60 * 1000;
@@ -129,7 +123,12 @@ function readCookie(req, name) {
   const raw = req.headers.cookie || "";
   for (const part of raw.split(";")) {
     const [key, ...rest] = part.trim().split("=");
-    if (key === name) return decodeURIComponent(rest.join("="));
+    if (key !== name) continue;
+    try {
+      return decodeURIComponent(rest.join("="));
+    } catch {
+      return ""; // cookie rusak = tidak ada sesi
+    }
   }
   return "";
 }
@@ -285,13 +284,17 @@ const KNOWN_PORTS = {
   4180: "Dashboard ini (dashboard.gitgitmiko.my.id; /agen di domain utama hanya preview publik)",
   5037: "ADB server — koneksi debug Android",
   5678: "n8n — otomasi workflow Instagram (container Docker)",
+  8085: "File Browser — berkas konten (files.gitgitmiko.my.id)",
+  8642: "Hermes — API server (dipakai Hermes Chat)",
   8790: "Media n8n — nginx penyaji file media (media.gitgitmiko.my.id)",
   8791: "scraper-social-api — API konten Sosmed (scraper-data-gitgit)",
   8796: "gitgitdev-site — situs gitgitdev.my.id",
   8123: "Home Assistant — otomasi rumah (ha.gitgitmiko.my.id)",
   8554: "Frigate — restream RTSP kamera (go2rtc)",
   8555: "Frigate — WebRTC live view kamera",
-  8798: "What If — API pipeline whatif-automation",
+  8798: "Andai Kereta — API pipeline whatif-automation",
+  8800: "gitgit3d — gambar ke 3D (3d.gitgitmiko.my.id)",
+  8810: "Fill & Sign — tanda tangan PDF (sign.gitgitdev.my.id)",
   8971: "Frigate — NVR/deteksi objek CCTV (cctv.gitgitmiko.my.id)",
   20128: "9router — router/proxy model AI (9router.gitgitmiko.my.id)",
   20241: "cloudflared — metrik tunnel Cloudflare",
@@ -438,9 +441,15 @@ function cookie(req, token, maxAge) {
   return `dg_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=${path}; Max-Age=${maxAge}${secure}`;
 }
 
-async function readBody(req) {
+// 16 MB: cukup untuk unggahan gambar Threads (8 MB, base64) dan editor berkas (2 MB); unggahan besar di-stream, tidak lewat sini.
+async function readBody(req, max = 16 << 20) {
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > max) throw httpError(413, "Isi permintaan terlalu besar");
+    chunks.push(chunk);
+  }
   return Buffer.concat(chunks).toString("utf8");
 }
 
@@ -477,6 +486,11 @@ function imageMime(filePath) {
   if (ext === ".gif") return "image/gif";
   if (ext === ".webp") return "image/webp";
   return "application/octet-stream";
+}
+
+/** Kirim berkas; gagal baca atau klien putus di tengah jalan menutup keduanya (pipe() biasa mematikan server / membocorkan fd). */
+function pipeFile(res, file, range) {
+  pipeline(createReadStream(file, range), res).catch(() => res.destroy());
 }
 
 function safeDownloadName(filePath) {
@@ -754,6 +768,7 @@ async function sendFile(req, res, rawPath, download) {
   let st;
   try {
     st = await stat(target);
+    await access(target, constants.R_OK);
   } catch (err) {
     throw httpError(err.code === "ENOENT" ? 404 : err.code === "EACCES" ? 403 : 400, err.code === "ENOENT" ? "Tidak ditemukan" : err.code === "EACCES" ? "Tidak ada izin" : err.message);
   }
@@ -767,7 +782,7 @@ async function sendFile(req, res, rawPath, download) {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
   });
-  createReadStream(target).pipe(res);
+  pipeFile(res, target);
 }
 
 function requireAuth(req, res) {
@@ -881,6 +896,8 @@ function createTermSession(opts = {}) {
   };
   child.stdout.on("data", onOut);
   child.stderr.on("data", onOut);
+  // Mengetik ke shell yang baru saja mati (EPIPE) tidak boleh ikut mematikan server.
+  for (const pipe of [child.stdin, child.stdio[3]]) pipe?.on("error", () => {});
   child.on("error", (err) => {
     const msg = Buffer.from(`Gagal membuka terminal: ${err.message}\r\n`);
     pushTermBuffer(session, msg);
@@ -1279,7 +1296,7 @@ async function fetchSocial(endpoint, params) {
 // Akun yang jadi fokus per platform: hanya IG @gitgit_infogame (Kai & Kak Ara dihentikan 2026-12-08; InfoPol,
 // InfoCrypto, InfoSaham sebelumnya). Posting otomatisnya diatur di scraper-data-gitgit/social_accounts.json.
 // Kosongkan daftar untuk menampilkan semua lagi.
-const SOSMED_FOCUS = { instagram: ["game"], facebook: [] };
+const SOSMED_FOCUS = { instagram: ["game"] };
 
 function focusOf(params) {
   return SOSMED_FOCUS[params.get("platform") || ""] || null;
@@ -1289,30 +1306,9 @@ async function focusPosts(params) {
   const keep = focusOf(params);
   if (!keep?.length || keep.includes(params.get("account") || "")) return fetchSocial("/posts", params);
   if (params.get("account")) return { posts: [], total: 0, page: 1, pageSize: 10, totalPages: 1 };
-  if (keep.length === 1) {
-    params.set("account", keep[0]);
-    return fetchSocial("/posts", params);
-  }
-  // Several focus accounts: the API filters one account at a time, so read enough of each, newest first, and page
-  // through the merged list here.
-  const size = Number(params.get("pageSize")) || 10;
-  const page = Math.max(1, Number(params.get("page")) || 1);
-  const need = page * size;
-  let all = [], total = 0;
-  for (const account of keep) {
-    for (let p = 1; ; p++) {
-      const q = new URLSearchParams(params);
-      q.set("account", account); q.set("pageSize", "100"); q.set("page", String(p));
-      const r = await fetchSocial("/posts", q);
-      if (p === 1) total += r.total;
-      all = all.concat(r.posts);
-      if (p >= r.totalPages || p * 100 >= need) break;
-    }
-  }
-  all.sort((a, b) => b.id - a.id);
-  const totalPages = Math.max(1, Math.ceil(total / size));
-  const pg = Math.min(page, totalPages);
-  return { posts: all.slice((pg - 1) * size, pg * size), total, page: pg, pageSize: size, totalPages };
+  // shortcut: satu akun fokus per platform (API menyaring satu akun per permintaan); gabungkan hasilnya di sini kalau nanti lebih dari satu
+  params.set("account", keep[0]);
+  return fetchSocial("/posts", params);
 }
 
 /** Ringkasan sosmed hanya untuk akun fokus: statistik dihitung ulang dari riwayat posting akun-akun itu. */
@@ -1344,7 +1340,7 @@ async function focusOverview(params) {
 
 // Pipeline YouTube yang dipantau lewat endpoint /api/monitor/*.
 const YT_MONITORS = {
-  whatif: { url: WHATIF_API_URL, token: WHATIF_API_TOKEN, tokenName: "WHATIF_API_TOKEN", name: "Apa yang terjadi jika", service: "whatif" },
+  whatif: { url: WHATIF_API_URL, token: WHATIF_API_TOKEN, tokenName: "WHATIF_API_TOKEN", name: "Andai Kereta", service: "whatif" },
 };
 
 async function fetchMonitor(mon, endpoint, params = new URLSearchParams()) {
@@ -1493,6 +1489,7 @@ async function sendCctvFile(req, res, rawDate, rawName, download) {
   let st;
   try {
     st = await stat(target);
+    await access(target, constants.R_OK);
   } catch (err) {
     throw httpError(err.code === "ENOENT" ? 404 : err.code === "EACCES" ? 403 : 400, err.code === "ENOENT" ? "Rekaman tidak ditemukan" : "Tidak bisa dibuka");
   }
@@ -1524,12 +1521,12 @@ function sendVideoStream(req, res, target, st, name, download) {
     }
     res.writeHead(206, { ...headers, "Content-Length": end - start + 1, "Content-Range": `bytes ${start}-${end}/${st.size}` });
     if (req.method === "HEAD") { res.end(); return; }
-    createReadStream(target, { start, end }).pipe(res);
+    pipeFile(res, target, { start, end });
     return;
   }
   res.writeHead(200, { ...headers, "Content-Length": st.size });
   if (req.method === "HEAD") { res.end(); return; }
-  createReadStream(target).pipe(res);
+  pipeFile(res, target);
 }
 
 // ---------------------------------------------------------------- TikTok API (dashboard and GitGit Studio panel)
@@ -1580,7 +1577,8 @@ async function tiktokApi(req, res, url, sub, { redirect, after }) {
 const STUDIO_HOST = (process.env.STUDIO_HOST || "studio.gitgitdev.my.id").toLowerCase();
 const STUDIO_PAGE = join(dirname(fileURLToPath(import.meta.url)), "studio", "index.html");
 const studioSessions = new Map();
-const studioFails = new Map(); // ip -> { n, until }
+const studioFails = new Map(); // ip -> { n, at }: 5 kali salah = tunggu STUDIO_LOCK_MS sejak percobaan terakhir
+const STUDIO_LOCK_MS = 15 * 60 * 1000;
 
 function studioPasswordOk(input) {
   const expected = process.env.STUDIO_PASSWORD || "";
@@ -1610,13 +1608,13 @@ async function studioRoute(req, res, url) {
       "X-Frame-Options": "DENY", "Referrer-Policy": "strict-origin-when-cross-origin" });
   }
   if (path === "/app/login" && req.method === "POST") {
-    const f = studioFails.get(ip);
-    if (f && f.until > Date.now()) return sendJson(res, 429, { ok: false, message: "Terlalu banyak percobaan, coba lagi nanti" });
-    const params = new URLSearchParams(await readBody(req));
+    for (const [k, v] of studioFails) if (Date.now() - v.at > STUDIO_LOCK_MS) studioFails.delete(k);
+    const fails = studioFails.get(ip)?.n || 0;
+    if (fails >= 5) return sendJson(res, 429, { ok: false, message: "Terlalu banyak percobaan, coba lagi nanti" });
+    const params = new URLSearchParams(await readBody(req, 4096));
     if (!studioPasswordOk(params.get("password"))) {
-      const n = (f && f.until > Date.now() - 15 * 60 * 1000 ? f.n : 0) + 1;
-      studioFails.set(ip, { n, until: n >= 5 ? Date.now() + 15 * 60 * 1000 : 0 });
-      console.log(`studio: login gagal dari ${ip} (${n})`);
+      studioFails.set(ip, { n: fails + 1, at: Date.now() });
+      console.log(`studio: login gagal dari ${ip} (${fails + 1})`);
       return sendJson(res, 401, { ok: false, message: "Password salah" });
     }
     studioFails.delete(ip);
@@ -1635,8 +1633,18 @@ async function studioRoute(req, res, url) {
   return tiktokApi(req, res, url, sub, { redirect: `https://${STUDIO_HOST}/app/callback`, after: (note) => `/app/?tiktok=${note}` });
 }
 
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url || "/", "http://127.0.0.1");
+const server = createServer((req, res) => {
+  // Error yang lolos dari sebuah rute cukup menggagalkan request itu, bukan mematikan seluruh dashboard.
+  handleRequest(req, res).catch((err) => {
+    if (!err.status) console.error(`${req.method} ${String(req.url).split("?")[0]}:`, err);
+    if (res.headersSent) res.destroy();
+    else sendJson(res, err.status || 500, { ok: false, message: err.message });
+  });
+});
+
+async function handleRequest(req, res) {
+  const url = URL.parse(req.url || "/", "http://127.0.0.1");
+  if (!url) return send(res, 400, "Alamat tidak valid");
   if (requestHost(req) === STUDIO_HOST) return studioRoute(req, res, url);
   let pathname = url.pathname;
   // dashboard.<domain>/x → BASE/v2/x (UI baru); BASE/... di host itu tidak diubah.
@@ -1698,7 +1706,7 @@ const server = createServer(async (req, res) => {
       res.end();
       return;
     }
-    createReadStream(file).pipe(res);
+    pipeFile(res, file);
     return;
   }
 
@@ -1729,7 +1737,7 @@ const server = createServer(async (req, res) => {
       res.end();
       return;
     }
-    Readable.fromWeb(up.body).on("error", () => res.destroy()).pipe(res);
+    pipeline(Readable.fromWeb(up.body), res).catch(() => res.destroy());
     return;
   }
 
@@ -1740,8 +1748,7 @@ const server = createServer(async (req, res) => {
   }
 
   if (path === `${base}/login` && req.method === "POST") {
-    const body = await readBody(req);
-    const params = new URLSearchParams(body);
+    const params = new URLSearchParams(await readBody(req, 4096));
     if (!passwordOk(params.get("password"))) {
       sendJson(res, 401, { ok: false, message: "Kata sandi salah" });
       return;
@@ -1875,89 +1882,6 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // MiMo Chat: a coding agent per repo on the MiMo Token Plan. Module: mimo-chat.js
-  if (path.startsWith(`${base}/api/mimo/`)) {
-    if (!requireAuth(req, res)) return;
-    if (!MIMO_CHAT_ENABLED) {
-      sendJson(res, 404, { ok: false, message: "MiMo Chat sedang dimatikan" });
-      return;
-    }
-    const sub = path.slice(`${base}/api/mimo`.length);
-    try {
-      const repos = await listRepos(REPOS_DIR);
-      const findRepo = (name) => {
-        const r = repos.find((x) => x.name === name);
-        if (!r) throw httpError(404, "Repo tidak ditemukan di github-repos");
-        return r;
-      };
-      if (sub === "/repos" && req.method === "GET") {
-        const out = [];
-        for (const r of repos) {
-          const convs = await listConversations(r.name);
-          out.push({ name: r.name, branch: r.branch, conversations: convs.length, running: convs.some((c) => c.running), updated: convs[0]?.updated || 0 });
-        }
-        sendJson(res, 200, { ok: true, repos: out, models: MIMO_MODELS });
-        return;
-      }
-      if (sub === "/upload" && req.method === "POST") {
-        // same rule as /api/fs/upload: not a type an HTML form on another site can send
-        if (!String(req.headers["content-type"] || "").startsWith("application/octet-stream")) throw httpError(415, "Harus application/octet-stream");
-        try {
-          sendJson(res, 200, { ok: true, ...(await mimoUpload(req, findRepo(url.searchParams.get("repo")).name, url.searchParams.get("name"))) });
-        } catch (err) {
-          req.resume();
-          throw err;
-        }
-        return;
-      }
-      if (sub === "/file" && req.method === "GET") {
-        const { file, mime } = mimoFile(url.searchParams.get("path"));
-        res.writeHead(200, { "Content-Type": mime, "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff",
-          ...(mime.startsWith("image/") ? {} : { "Content-Disposition": "attachment" }) });
-        createReadStream(file).pipe(res);
-        return;
-      }
-      if (sub === "/usage" && req.method === "GET") {
-        sendJson(res, 200, { ok: true, ...(await mimoUsage(30)) });
-        return;
-      }
-      if (sub === "/conversations" && req.method === "GET") {
-        sendJson(res, 200, { ok: true, conversations: await listConversations(findRepo(url.searchParams.get("repo")).name) });
-        return;
-      }
-      if (sub === "/conversation" && req.method === "GET") {
-        sendJson(res, 200, { ok: true, ...(await getConversation(findRepo(url.searchParams.get("repo")).name, String(url.searchParams.get("id") || ""))) });
-        return;
-      }
-      if (sub === "/stream" && req.method === "GET") {
-        await streamConversation(req, res, findRepo(url.searchParams.get("repo")).name, String(url.searchParams.get("id") || ""), Math.max(0, Number(url.searchParams.get("from")) || 0));
-        return;
-      }
-      if (req.method === "POST" && ["/send", "/stop", "/delete"].includes(sub)) {
-        if (!String(req.headers["content-type"] || "").startsWith("application/json")) throw httpError(415, "Harus JSON");
-        let body;
-        try {
-          body = JSON.parse(await readBody(req));
-        } catch {
-          throw httpError(400, "JSON tidak valid");
-        }
-        const repo = findRepo(String(body.repo || ""));
-        const id = body.id ? String(body.id) : "";
-        if (sub === "/send") sendJson(res, 200, { ok: true, ...(await mimoSend({ repo, id, text: String(body.text || ""), model: String(body.model || ""), attachments: body.attachments })) });
-        else if (sub === "/stop") sendJson(res, 200, { ok: true, stopped: mimoStop(repo.name, id) });
-        else {
-          await deleteConversation(repo.name, id);
-          sendJson(res, 200, { ok: true });
-        }
-        return;
-      }
-      sendJson(res, 404, { ok: false, message: "Tidak ada" });
-    } catch (err) {
-      if (!res.headersSent) sendJson(res, err.status || 500, { ok: false, message: err.message });
-    }
-    return;
-  }
-
   // Hermes Chat: the Hermes agent (same one as on Telegram) per repo, through Hermes' own API server. Module: hermes-chat.js
   if (path.startsWith(`${base}/api/hermes/`)) {
     if (!requireAuth(req, res)) return;
@@ -1997,7 +1921,7 @@ const server = createServer(async (req, res) => {
         const { file, mime } = hermesChat.uploadedFile(url.searchParams.get("path"));
         res.writeHead(200, { "Content-Type": mime, "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff",
           ...(mime.startsWith("image/") ? {} : { "Content-Disposition": "attachment" }) });
-        createReadStream(file).pipe(res);
+        pipeFile(res, file);
         return;
       }
       if (sub === "/conversations" && req.method === "GET") {
@@ -2043,46 +1967,6 @@ const server = createServer(async (req, res) => {
     if (!requireAuth(req, res)) return;
     return tiktokApi(req, res, url, path.slice(`${base}/api/tiktok`.length),
       { redirect: undefined, after: (note) => `/?tiktok=${note}#sosmed` });
-  }
-
-  // Bank naskah: naskah riset malam yang sudah dijuri, dibaca langsung dari data/antrean/*.json tiap channel (sumber
-  // yang sama dengan research.bank_draft(); indeks MySQL hanya salinan). Aturan "siap darurat" = BANK_MIN_NILAI di sana.
-  if (path === `${base}/api/bank-naskah` && req.method === "GET") {
-    if (!requireAuth(req, res)) return;
-    const MIN = 5;
-    const SOURCES = [
-      // What If: data/bank/<tanggal>.json dari shorts/ideas.py (lolos juri + cek fakta, pipeline/bank.py)
-      ["whatif", join(HOME, "github-repos", "whatif-automation", "data", "bank"), () => false,
-        (d) => [d.script?.yt_title || d.script?.title, d.idea?.topic, d.script?.scenes?.[0]?.text]],
-    ];
-    const out = {};
-    for (const [ch, dir, viralOf, textOf] of SOURCES) {
-      const rows = [];
-      let files = [];
-      try {
-        files = (await readdir(dir)).filter((f) => f.endsWith(".json")).sort().reverse();
-      } catch {
-        /* belum ada antrean */
-      }
-      for (const f of files) {
-        let a;
-        try {
-          a = JSON.parse(await readFile(join(dir, f), "utf8"));
-        } catch {
-          continue;
-        }
-        (a.draf || a.naskah || []).forEach((d, i) => {
-          const [judul, tema, punchline] = textOf(d);
-          const viral = viralOf(d);
-          const status = d.dipakai != null ? "dipakai" : viral ? "viral" : (d.nilai ?? 0) < MIN ? "rendah" : "siap";
-          rows.push({ tanggal: f.slice(0, -5), idx: i, judul: judul || "", tema: tema || "", punchline: punchline || "", nilai: d.nilai ?? null,
-            alasan: d.alasan || "", dipakai: d.dipakai ?? null, status, juri: a.juri || "" });
-        });
-      }
-      out[ch] = rows;
-    }
-    sendJson(res, 200, { ok: true, min: MIN, channels: out });
-    return;
   }
 
   // Riwayat cadangan produksi konten (lib/cadangan.py): AI pengganti, bank naskah, suara Piper, stok terpakai.
@@ -2239,7 +2123,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     res.writeHead(200, { "Content-Type": STATIC_TYPES[extname(file)] || "application/octet-stream", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
-    createReadStream(file).pipe(res);
+    pipeFile(res, file);
     return;
   }
 
@@ -2379,56 +2263,6 @@ const server = createServer(async (req, res) => {
       sendJson(res, 200, { ok: true });
     } catch (err) {
       sendJson(res, 500, { ok: false, message: err.message });
-    }
-    return;
-  }
-
-  if (path === `${base}/api/apps` && req.method === "GET") {
-    if (!requireAuth(req, res)) return;
-    try {
-      sendJson(res, 200, { ok: true, apps: await appsStatus() });
-    } catch (err) {
-      sendJson(res, 500, { ok: false, message: err.message });
-    }
-    return;
-  }
-
-  const appIconMatch = /^\/api\/apps\/([a-z0-9-]+)\/icon$/.exec(path.slice(base.length));
-  if (path.startsWith(base) && appIconMatch && req.method === "GET") {
-    if (!requireAuth(req, res)) return;
-    try {
-      send(res, 200, await appIcon(appIconMatch[1]), { "Content-Type": "image/png" });
-    } catch (err) {
-      sendJson(res, err.status || 404, { ok: false, message: err.message });
-    }
-    return;
-  }
-
-  // POST /api/apps/:id/draft · POST /api/apps/:id/announcements · POST /api/apps/:id/announcements/delete
-  const appAction = /^\/api\/apps\/([a-z0-9-]+)\/(draft|announcements|announcements\/delete)$/.exec(path.slice(base.length));
-  if (path.startsWith(base) && appAction && req.method === "POST") {
-    if (!requireAuth(req, res)) return;
-    if (!String(req.headers["content-type"] || "").startsWith("application/json")) {
-      sendJson(res, 415, { ok: false, message: "Harus JSON" });
-      return;
-    }
-    try {
-      let body;
-      try {
-        body = JSON.parse((await readBody(req)) || "{}");
-      } catch {
-        throw httpError(400, "JSON tidak valid");
-      }
-      const [, appId, action] = appAction;
-      const result =
-        action === "draft"
-          ? { draft: await draftAnnouncement(appId) }
-          : action === "announcements"
-            ? { announcement: await postAnnouncement(appId, body) }
-            : await deleteAnnouncement(appId, body.id);
-      sendJson(res, 200, { ok: true, ...result });
-    } catch (err) {
-      sendJson(res, err.status || 500, { ok: false, message: err.message });
     }
     return;
   }
@@ -2675,11 +2509,13 @@ const server = createServer(async (req, res) => {
   }
 
   send(res, 404, "Tidak ditemukan");
-});
+}
 
 const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => {
-  const url = new URL(req.url || "/", "http://127.0.0.1");
+  socket.on("error", () => {});
+  const url = URL.parse(req.url || "/", "http://127.0.0.1");
+  if (!url) return socket.destroy();
   const path = url.pathname.replace(/\/+$/, "") || "/";
   if (![`${BASE}/ws/terminal`, `${BASE}/ws/vnc`].includes(path) || isLockedPublicHost(req)) {
     socket.destroy();
@@ -2709,6 +2545,7 @@ server.on("upgrade", (req, socket, head) => {
       vnc.on("close", end);
       vnc.on("error", end);
       ws.on("close", end);
+      ws.on("error", end);
     });
     return;
   }
@@ -2724,13 +2561,5 @@ server.listen(PORT, HOST, () => {
     restoreRemoteSessions({ reposDir: REPOS_DIR, termSessions, createTermSession, maxTerm: MAX_TERM })
       .then((names) => names.length && console.log(`Remote Claude tersambung lagi: ${names.join(", ")}`))
       .catch((err) => console.error("Gagal memulihkan sesi Remote Claude:", err.message));
-  }
-  // Run MiMo yang terputus oleh restart juga dilanjutkan lagi: history tersimpan tiap langkah,
-  // jadi cukup lanjutkan tool loop dari status terakhir (lihat mimo-chat.js resumeInterrupted).
-  if (MIMO_CHAT_ENABLED) {
-    listRepos(REPOS_DIR)
-      .then((repos) => mimoResume(repos))
-      .then((names) => names.length && console.log(`MiMo tersambung lagi: ${names.join(", ")}`))
-      .catch((err) => console.error("Gagal memulihkan run MiMo:", err.message));
   }
 });

@@ -247,10 +247,10 @@ export function Services({ active }: { active: boolean }) {
                     </TableCell>
                     <TableCell className="tabular hidden align-top text-sm md:table-cell">
                       {a.mem != null ? fmtBytes(a.mem) : "—"}
-                      {a.cpu != null && running && <p className="text-xs text-muted-foreground">CPU {a.cpu.toFixed(1)}%</p>}
+                      {a.cpu != null && running && <p className="text-xs whitespace-nowrap text-muted-foreground">CPU {a.cpu.toFixed(1)}%</p>}
                     </TableCell>
                     <TableCell className="align-top">
-                      <div className="flex flex-wrap justify-end gap-1">
+                      <div className="flex flex-wrap justify-end gap-1 md:flex-nowrap">
                         <Button size="icon" variant="ghost" title="Log" onClick={() => setLogs(a)}>
                           <ScrollText />
                         </Button>

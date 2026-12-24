@@ -149,7 +149,8 @@ export async function servicesStatus() {
       d.repo ||= s.repo;
     }
   }
-  const apps = [...docker, ...systemd.filter((s) => !(names.has(s.name) && s.state !== "running"))].sort(
+  // Unit yang mati dan autostart-nya dimatikan = aplikasi yang sudah dihentikan, tidak ditampilkan.
+  const apps = [...docker, ...systemd.filter((s) => s.state === "running" || (!names.has(s.name) && !(s.state === "stopped" && s.autostart === "disabled")))].sort(
     (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
   );
   return { apps };

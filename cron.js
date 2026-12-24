@@ -1,5 +1,5 @@
-// Tab "Otomasi": bagian server untuk linimasa hari ini. Produksi yang dijalankan crontab (jadwal + status per
-// jalan dari log-nya), riset harian whatif, dan job berkala (cron yang jalan sering + timer systemd).
+// Tab "Otomasi": bagian server untuk linimasa hari ini. Job crontab (jadwal + status dari
+// log-nya), riset harian whatif, dan job berkala (cron yang jalan sering + timer systemd).
 // Jadwal upload/posting tiap channel diambil frontend dari endpoint Sosmed yang sudah ada. Semua read-only.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -14,9 +14,12 @@ const REPOS = join(HOME, "github-repos");
 const WHATIF_IDEAS = process.env.WHATIF_IDEAS_DIR || join(REPOS, "whatif-automation/data/ideas");
 const MAX_TIMELINE = 8; // job yang jalan lebih sering dari ini per hari masuk "job berkala", bukan linimasa
 
-// Job crontab yang dikenal: log-nya, channel-nya, dan apakah log-nya berformat produksi ("=== tgl jam" / "... lewati").
+// Job crontab yang dikenal: channel dan namanya. Log dibaca dari ">> berkas" di baris crontab-nya, kecuali disebut di sini.
 const KNOWN = [
-  { re: /konten-arsip\.py/, log: () => join(HOME, "cron/konten-arsip.log"), channel: "Arsip", what: "Salin konten ke files.gitgitmiko.my.id" },
+  { re: /konten-arsip\.py/, channel: "Arsip", what: "Salin konten ke files.gitgitmiko.my.id" },
+  { re: /caption_sosmed\.py/, channel: "Andai Kereta", what: "Tulis judul & deskripsi untuk Facebook dan TikTok" },
+  { re: /threads run-due/, channel: "Threads", what: "Posting terjadwal" },
+  { re: /threads refresh/, channel: "Threads", what: "Perpanjang token" },
   { re: /run_scrape\.sh/, log: () => join(REPOS, `scraper-data-gitgit/data/logs/scrape-${wibDay()}.log`), channel: "Scraper", what: "Scrape data" },
   { re: /run-catalog-watch\.sh/, log: () => join(HOME, "cron/scraper/scraper.log"), channel: "WEBUNIME", what: "Pantau katalog" },
 ];
@@ -71,7 +74,7 @@ export function humanCron(expr) {
   return expr;
 }
 
-function parseCrontab(text) {
+export function parseCrontab(text) {
   const jobs = [];
   for (const line of text.split("\n")) {
     const t = line.trim();
@@ -82,46 +85,11 @@ function parseCrontab(text) {
     const command = (hash >= 0 ? m[2].slice(0, hash) : m[2]).trim();
     const note = hash >= 0 ? m[2].slice(hash + 1).trim() : "";
     const k = KNOWN.find((x) => x.re.test(command));
-    const log = k ? (typeof k.log === "function" ? k.log() : join(REPOS, k.log)) : null;
-    jobs.push({ schedule: m[1], command, note, log, prod: Boolean(k?.prod), channel: k?.channel || "Cron", what: k?.what || note || basename(command.split(/\s+/)[0]) });
+    const log = k?.log?.() ?? />>\s*(\S+)/.exec(command)?.[1] ?? null;
+    const program = command.split(/\s+/).find((w) => !/^\w+=/.test(w)) || command; // lewati "PATH=..." di depan
+    jobs.push({ schedule: m[1], command, log, channel: k?.channel || "Cron", what: k?.what || note || basename(program) });
   }
   return jobs;
-}
-
-/** Jalan-jalan produksi hari ini dari log berformat "=== YYYY-MM-DD HH:MM:SS" (blok) / "YYYY-MM-DD HH:MM:SS ... lewati". */
-export function parseProdLog(text, day) {
-  const runs = [];
-  let cur = null;
-  for (const line of text.split("\n")) {
-    const block = /^=== (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/.exec(line);
-    const single = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}):\d{2} (.*)$/.exec(line);
-    if (block) {
-      cur = block[1] === day ? { at: block[2], status: "running", videos: 0, error: "" } : null;
-      if (cur) runs.push(cur);
-    } else if (single) {
-      cur = null;
-      if (single[1] === day) runs.push({ at: single[2], status: /lewati/.test(single[3]) ? "skipped" : "ok", detail: single[3] });
-    } else if (cur) {
-      if (/\] outbox: /.test(line)) cur.videos += 1;
-      // research.sh: "antrean: <judul> (nilai), ..." = berhasil; "sudah ada" = dilewati; "riset gagal" = gagal
-      if (/\] antrean: /.test(line)) [cur.status, cur.done] = ["ok", line.replace(/^.*\] antrean: \S+ — /, "Antrean: ").slice(0, 200)];
-      if (/\] antrean hari ini sudah ada/.test(line)) [cur.status, cur.done] = ["skipped", "Antrean hari ini sudah ada"];
-      if (/\] riset gagal: /.test(line)) [cur.status, cur.error] = ["failed", line.replace(/^.*\] /, "")];
-      if (/^\w*(Error|Exception)\b.*: /.test(line)) cur.error = line.trim();
-      if (/^Traceback/.test(line)) cur.status = "failed";
-    }
-  }
-  for (const r of runs) {
-    if (r.detail !== undefined) continue;
-    if (r.done) {
-      r.detail = r.done;
-      continue;
-    }
-    if (r.status === "running" && r.videos) r.status = "ok";
-    if (r.status === "failed" && r.videos) r.detail = `${r.videos} video ke outbox, lalu gagal: ${r.error}`;
-    else r.detail = r.status === "failed" ? r.error || "Gagal (lihat log)" : r.videos ? `${r.videos} video ke outbox` : "Sedang berjalan";
-  }
-  return runs;
 }
 
 async function lastLog(file) {
@@ -134,7 +102,7 @@ async function lastLog(file) {
   }
 }
 
-// Produksi yang sudah lewat jam jalannya tapi tidak meninggalkan jejak di log: cron tidak jalan / skrip mati sebelum menulis.
+// Job yang sudah lewat jam jalannya tapi tidak meninggalkan jejak di log: cron tidak jalan / skrip mati sebelum menulis.
 const GRACE_MIN = 5;
 
 async function cronTimeline(jobs, now) {
@@ -142,19 +110,16 @@ async function cronTimeline(jobs, now) {
   for (const j of jobs) {
     const times = todayTimes(j.schedule, now);
     if (!times.length || times.length > MAX_TIMELINE) continue;
-    const text = j.log ? await readFile(j.log, "latin1").catch(() => "") : "";
-    const runs = j.prod ? parseProdLog(text, now.day) : [];
     const { last } = j.log ? await lastLog(j.log) : { last: null };
     for (const at of times) {
       const due = toMin(at);
-      const run = runs.find((r) => toMin(r.at) >= due && toMin(r.at) <= due + 3);
       let status = "waiting";
       let detail = humanCron(j.schedule);
-      if (run) ({ status, detail } = run);
+      if (!j.log && now.minutes >= due + GRACE_MIN) [status, detail] = ["unknown", "Job ini tidak menulis log"];
       else if (now.minutes >= due + GRACE_MIN) {
-        // Log tanpa format produksi: cukup lihat apakah log-nya ditulis sesudah jam jalan hari ini.
+        // Cukup lihat apakah log-nya ditulis sesudah jam jalan hari ini.
         const wrote = last && wib(new Date(last)).day === now.day && wib(new Date(last)).minutes >= due;
-        status = j.prod || !wrote ? "missed" : "ok";
+        status = wrote ? "ok" : "missed";
         detail = status === "missed" ? "Tidak ada jejak di log" : "Log diperbarui";
       }
       rows.push({ at, channel: j.channel, kind: "Produksi", what: j.what, status, detail, source: "cron" });
@@ -180,7 +145,7 @@ async function periodicJobs(jobs, now) {
     const { stdout: when } = await execFileAsync("systemctl", ["--user", "show", t.unit, "-p", "TimersCalendar", "-p", "TimersMonotonic"]).catch(() => ({ stdout: "" }));
     out.push({
       name: p.Description || t.activates,
-      channel: "CCTV",
+      channel: /^cctv/.test(t.unit) ? "CCTV" : "Server",
       schedule: humanTimer(when) || t.unit,
       source: "systemd",
       last: t.last ? new Date(t.last / 1000).toISOString() : null,

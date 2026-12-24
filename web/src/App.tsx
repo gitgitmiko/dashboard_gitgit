@@ -17,8 +17,6 @@ import { Security } from "@/pages/security";
 import { Sosmed } from "@/pages/sosmed";
 import { Overview } from "@/pages/overview";
 import { RemoteClaude } from "@/pages/remote-claude";
-import { MimoChat } from "@/pages/mimo-chat";
-import { Apps } from "@/pages/apps";
 import { Konsol } from "@/pages/konsol";
 
 // xterm cukup besar, jadi kode terminal baru diunduh saat tab Terminal pertama kali dibuka.
@@ -30,7 +28,6 @@ const PAGES: Record<TabId, ComponentType<{ tab: TabId; active: boolean }>> = {
   files: Files,
   terminal: TerminalPage,
   remote: RemoteClaude,
-  mimo: MimoChat,
   hermes: HermesChat,
   scraper: Scraper,
   cron: Cron,
@@ -39,7 +36,6 @@ const PAGES: Record<TabId, ComponentType<{ tab: TabId; active: boolean }>> = {
   database: Database,
   cctv: Cctv,
   sosmed: Sosmed,
-  apps: Apps,
   konsol: Konsol,
   security: Security,
 };

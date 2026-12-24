@@ -143,10 +143,6 @@ export function BusyBanner({ stage }: { stage?: string | null }) {
   );
 }
 
-export function ytModel(m?: string | null) {
-  return m ? m.replace(/^claude:/, "Claude ").replace(/^openrouter\//, "").replace(/:free$/, "") : "—";
-}
-
 export function fmtMinSec(s?: number | null) {
   return s ? `${Math.floor(s / 60)}m ${s % 60}d` : "";
 }

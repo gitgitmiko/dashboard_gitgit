@@ -7,7 +7,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { promisify } from "node:util";
-import { claudeJson } from "./apps.js";
+import { claudeJson } from "./lib/claude.js";
 
 const run = promisify(execFile);
 const HOME = homedir();

@@ -109,9 +109,6 @@ case $repo in
   gitgit3d)
     changed '^(app|engine|web)/' && restart gitgit3d
     ;;
-  gitgit_standup|youtube_short_automation)   # service-nya sedang mati; cukup pull + npm install
-    changed '^package-lock\.json$' && npm install
-    ;;
   cctv-stack)
     changed '^notifier/' && restart cctv-notifier
     changed '^ptz-guard/' && restart ptz-guard

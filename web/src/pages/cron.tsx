@@ -28,7 +28,7 @@ const BADGE: Record<St, [string, "success" | "destructive" | "warning" | "second
   running: ["Berjalan", "warning"],
   waiting: ["Terjadwal", "secondary"],
   skipped: ["Dilewati", "outline"],
-  unknown: ["Belum pernah jalan", "outline"],
+  unknown: ["Tak terpantau", "outline"],
 };
 const bad = (s: St) => s === "failed" || s === "missed";
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -80,9 +80,10 @@ const AI: Record<string, string> = {
   hermes: "Hermes",
 };
 const CHANNEL: [string, string][] = [["whatif", "Andai Kereta"]];
-const ROLE: [string, string][] = [["riset", "Riset"], ["penulis", "Penulis draf"], ["juri", "Juri"], ["cek", "Cek fakta"]];
+// Hanya peran yang masih dibaca pipeline: riset, juri, dan cek fakta Andai Kereta selalu Opus (ide_mekanisme.py, ide_cerita.py).
+const ROLE: [string, string][] = [["penulis", "Pengganti Opus"]];
 
-/** Siapa yang meriset, menulis draf, menjuri, dan mengecek fakta tiap channel (lib/peran_ai.py membaca berkas yang sama). */
+/** AI pengganti saat Opus gagal (lib/peran_ai.py membaca berkas yang sama). */
 function RolesCard({ active }: { active: boolean }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["peran-ai"], queryFn: () => api<Roles>("/api/peran-ai"), enabled: active });
@@ -105,11 +106,10 @@ function RolesCard({ active }: { active: boolean }) {
     <Card className="gap-3">
       <CardHeader>
         <div>
-          <CardTitle>Peran AI</CardTitle>
+          <CardTitle>AI cadangan</CardTitle>
           <CardDescription className="mt-1.5">
-            Siapa yang mengerjakan tiap tahap riset 19:00. Berlaku mulai riset berikutnya, tanpa restart. Kalau AI pilihan gagal (limit/error), tahap itu
-            otomatis dikerjakan bawaannya, lalu Claude Sonnet, MiMo Pro, dan terakhir model gratis lewat 9router. MiMo tidak bisa web search: sebagai periset ia hanya mengolah daftar tren yang dikumpulkan
-            skrip. Hermes memakai model yang dipilih di config Hermes.
+            Riset dan naskah dikerjakan Claude Opus. Kalau Opus gagal (limit/error), pilihan di bawah yang menggantikan, lalu Claude Sonnet, MiMo Pro, dan
+            terakhir model gratis lewat 9router. Berlaku langsung, tanpa restart.
           </CardDescription>
         </div>
       </CardHeader>
@@ -120,7 +120,7 @@ function RolesCard({ active }: { active: boolean }) {
             <div key={ch} className="rounded-lg border p-3">
               <p className="mb-2 text-sm font-medium">{label}</p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {ROLE.filter(([role]) => role !== "cek" || ch === "whatif").map(([role, roleLabel]) => (
+                {ROLE.map(([role, roleLabel]) => (
                   <label key={role} className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
                     {roleLabel}
                     <NativeSelect value={q.data.settings[ch][role]} disabled={busy} onChange={(e) => change(ch, role, e.target.value)} className="w-full">
@@ -144,6 +144,11 @@ function RolesCard({ active }: { active: boolean }) {
 type Cadangan = { t: number; channel: string; jenis: string; pesan: string; darurat: boolean; wa: boolean };
 const JENIS: Record<string, string> = {
   ai: "AI pengganti",
+  "mekanisme-gagal": "Video andai gagal",
+  "cerita-gagal": "Video cerita gagal",
+  "cerita-dilewati": "Cerita dilewati",
+  "aset-gagal": "Set 3D gagal",
+  "shot-gagal": "Adegan gagal",
   "ai-gagal": "Semua AI gagal",
   "bank-naskah": "Bank naskah",
   "suara-piper": "Suara Piper",
@@ -156,15 +161,15 @@ function FallbackCard({ active }: { active: boolean }) {
   const q = useQuery({ queryKey: ["cadangan"], queryFn: () => api<{ rows: Cadangan[] }>("/api/cadangan"), enabled: active, refetchInterval: active ? 60000 : false });
   const rows = q.data?.rows ?? [];
   const p = usePaged(rows);
-  const name = Object.fromEntries(CHANNEL);
+  const name: Record<string, string> = { ...Object.fromEntries(CHANNEL), standup: "Gitgit Stand-up", kaiara: "Kai & Kak Ara" };
   return (
     <Card className="gap-3">
       <CardHeader>
         <div>
           <CardTitle>Riwayat cadangan</CardTitle>
           <CardDescription className="mt-1.5">
-            Setiap kali produksi konten tidak bisa memakai jalur utama: AI pengganti saat Claude gagal, bank naskah lama saat semua AI gagal, suara Piper
-            lokal, atau video stok yang terpakai. Kejadian darurat juga dikirim ke WA (paling banyak sekali per 6 jam per jenis).
+            Setiap kali produksi konten tidak bisa memakai jalur utama: AI pengganti saat Claude gagal, adegan atau set 3D yang gagal dibangun, suara Piper
+            lokal, atau slot yang dilewati. Kejadian darurat juga dikirim ke WA (paling banyak sekali per 6 jam per jenis).
           </CardDescription>
         </div>
         <CardAction>
@@ -191,79 +196,6 @@ function FallbackCard({ active }: { active: boolean }) {
         </ul>
       </CardContent>
       <ClientPager p={p} unit="kejadian" />
-    </Card>
-  );
-}
-
-type BankRow = { tanggal: string; idx: number; judul: string; tema: string; punchline: string; nilai: number | null; alasan: string; dipakai: string | null; status: "siap" | "dipakai" | "viral" | "rendah"; juri: string };
-const BANK_STATUS: Record<BankRow["status"], [string, "success" | "secondary" | "outline" | "warning"]> = {
-  siap: ["Siap darurat", "success"],
-  dipakai: ["Sudah dipakai", "secondary"],
-  viral: ["Viral, basi", "outline"],
-  rendah: ["Nilai rendah", "outline"],
-};
-
-/** Naskah yang sudah dijuri dari riset malam: yang "siap darurat" dipakai bila semua AI gagal menulis. */
-function BankCard({ active }: { active: boolean }) {
-  const q = useQuery({ queryKey: ["bank-naskah"], queryFn: () => api<{ min: number; channels: Record<string, BankRow[]> }>("/api/bank-naskah"), enabled: active });
-  const [ch, setCh] = useState("whatif");
-  const [onlyReady, setOnlyReady] = useState(true);
-  const all = q.data?.channels[ch] ?? [];
-  const rows = onlyReady ? all.filter((r) => r.status === "siap") : all;
-  const p = usePaged(rows, `${ch}-${onlyReady}`);
-  const ready = (c: string) => (q.data?.channels[c] ?? []).filter((r) => r.status === "siap").length;
-  return (
-    <Card className="gap-3">
-      <CardHeader>
-        <div>
-          <CardTitle>Bank naskah</CardTitle>
-          <CardDescription className="mt-1.5">
-            Naskah riset malam yang sudah dijuri. Yang berstatus siap darurat (belum dipakai, nilai juri ≥ {q.data?.min ?? 5}, bukan topik viral) otomatis
-            diproduksi kalau semua AI gagal menulis, tanpa AI sama sekali; di GIMANA JADINYA? bank juga dipakai untuk video stok cadangan (naskahnya sudah
-            lolos cek fakta). Sumber: berkas data/antrean (data/bank untuk GIMANA JADINYA?) tiap channel.
-          </CardDescription>
-        </div>
-        <CardAction>
-          <RefreshButton onClick={() => q.refetch()} busy={q.isFetching} />
-        </CardAction>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {q.error && <ErrorNote>{q.error.message}</ErrorNote>}
-        <div className="flex flex-wrap items-center gap-2">
-          {[["whatif", "GIMANA JADINYA?"]].map(([k, label]) => (
-            <button key={k} onClick={() => setCh(k)}
-              className={`rounded-full border px-3 py-1 text-xs ${ch === k ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground"}`}>
-              {label} · {ready(k)} siap
-            </button>
-          ))}
-          <label className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-            <input type="checkbox" checked={onlyReady} onChange={(e) => setOnlyReady(e.target.checked)} />
-            Hanya yang siap
-          </label>
-        </div>
-        {!rows.length && (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            {q.isLoading ? "Memuat…" : onlyReady ? "Tidak ada naskah siap darurat. Stok video tetap jadi cadangan utama." : "Belum ada naskah."}
-          </p>
-        )}
-        <ul className="flex flex-col divide-y">
-          {p.rows.map((r) => (
-            <li key={`${r.tanggal}-${r.idx}`} className="flex flex-col gap-1 py-2.5">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Badge variant={BANK_STATUS[r.status][1]}>{BANK_STATUS[r.status][0]}</Badge>
-                <span>nilai {r.nilai ?? "—"}</span>
-                <span className="tabular">riset {r.tanggal}</span>
-                {r.dipakai && <span>· {r.dipakai}</span>}
-              </div>
-              <p className="text-sm font-medium">{r.judul || r.tema}</p>
-              {r.punchline && <p className="text-xs text-muted-foreground">“{r.punchline}”</p>}
-              {ch === "whatif" && r.tema && <p className="text-xs text-muted-foreground">Topik: kamu jadi {r.tema}</p>}
-              {r.alasan && <p className="text-xs text-muted-foreground">Juri: {r.alasan}</p>}
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-      <ClientPager p={p} unit="naskah" />
     </Card>
   );
 }
@@ -390,8 +322,6 @@ export function Cron({ active }: { active: boolean }) {
       <RolesCard active={active} />
 
       <FallbackCard active={active} />
-
-      <BankCard active={active} />
 
       <Card className="gap-3">
         <CardHeader>

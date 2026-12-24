@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ErrText, ExtLink, PostBadge, Thumb } from "@/components/automation";
-import { ErrorNote, LogView, RefreshButton, StatCard } from "@/components/common";
+import { ErrText, ExtLink, Thumb } from "@/components/automation";
+import { ErrorNote, RefreshButton, StatCard } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { GpcAction } from "@/components/gpc-action";
@@ -31,22 +31,15 @@ type Reel = {
 type Queued = { youtube: string; title: string; views: number };
 type FbData = {
   page: string;
-  cronRan: boolean;
   updated: string;
   totals: { posted: number; queued: number; plays: number; reactions: number };
-  next: { time: string; reel: Queued | null } | null;
-  slots: { time: string; past: boolean; reel: Reel | null }[];
   reels: Reel[];
   queue: Queued[];
-  log: string[];
 };
 
 const ytThumb = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 const num = (n: number) => n.toLocaleString("id-ID");
-const logTone = (l: string) => (/error|gagal|failed|gpc-cli:/i.test(l) ? "err" : /✓|posted/.test(l) ? "ok" : "");
-// Cron writes "== YYYY-MM-DD HH:MM:SS" before every run.
-
-/** Reels Facebook dari Shorts Andai Kereta (gpc-cli `fb reels`, cron 3x sehari). Data: /api/sosmed/facebook. */
+/** Reels Facebook dari Shorts Andai Kereta (gpc-cli `fb reels`, diposting manual lewat "Posting sekarang"). Data: /api/sosmed/facebook. */
 export function FacebookReels({ active }: { active: boolean }) {
   const q = useQuery({
     queryKey: ["sosmed-facebook"],
@@ -60,79 +53,13 @@ export function FacebookReels({ active }: { active: boolean }) {
   return (
     <div className="flex flex-col gap-5">
       <ErrorNote>{q.error?.message || refresh.error?.message}</ErrorNote>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard loading={!d} label="Reels terposting" value={d && num(d.totals.posted)} detail={d && `${d.totals.queued} video lagi di antrean`} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <StatCard loading={!d} label="Reels terposting" value={d && num(d.totals.posted)} detail={d && `${d.totals.queued} video belum diposting`} />
         <StatCard loading={!d} label="Total plays" value={d && num(d.totals.plays)} detail={d && `${num(d.totals.reactions)} reaksi, komentar & share`} />
-        <StatCard
-          loading={!d}
-          label="Posting berikutnya"
-          value={d?.next ? d.next.time : "—"}
-          detail={d && (d.next ? d.next.reel?.title || "Antrean habis" : "Tidak ada lagi hari ini")}
-        />
         <StatCard loading={!d} label="Data diperbarui" value={d ? fmtShort(d.updated).slice(-5).replace(".", ":") : "—"} detail="Insight Facebook, cache 5 menit" />
       </div>
 
       {!d && !q.error && <div className="h-60 animate-pulse rounded-xl border bg-card" />}
-
-      {d && (
-        <Card className="gap-3">
-          <CardHeader>
-            <div className="min-w-0">
-              <CardTitle>Jadwal hari ini · {d.page}</CardTitle>
-              <CardDescription className="mt-1.5">
-                Shorts YouTube di atas 2.000 views yang belum pernah diposting, views tertinggi dulu · diunggah gpc-cli lewat Graph API
-              </CardDescription>
-            </div>
-            <CardAction className="flex items-center gap-2">
-              <Badge variant={d.slots.length ? "success" : "outline"}>{d.slots.length ? "Aktif" : "Tidak terjadwal"}</Badge>
-              <GpcAction
-                action="fb.reels"
-                disabled={!d.queue.length}
-                title="Posting 1 Reel sekarang"
-                description={d.queue[0] ? `Berikutnya di antrean: ${d.queue[0].title}. Di luar jadwal cron; jadwal berikutnya tetap jalan.` : "Antrean kosong."}
-              >
-                Posting sekarang
-              </GpcAction>
-            </CardAction>
-          </CardHeader>
-          <CardContent className="px-2 sm:px-3">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Upload</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Konten</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {!d.slots.length && <TableEmpty cols={3}>Tidak ada baris crontab `run.sh fb reels`</TableEmpty>}
-                {d.slots.map((s, i) => {
-                  const upcoming = !s.reel && !s.past ? d.queue[d.slots.filter((x, j) => j < i && !x.past && !x.reel).length] : null;
-                  return (
-                    <TableRow key={s.time}>
-                      <TableCell className="tabular align-top font-medium whitespace-nowrap">{s.time}</TableCell>
-                      <TableCell className="align-top">
-                        <PostBadge status={s.reel ? "posted" : !s.past ? "waiting" : d.cronRan ? "missed" : "skipped"} />
-                        {!s.reel && s.past && (d.cronRan ? <ErrText>Tidak ada Reel tercatat untuk slot ini, cek log di bawah</ErrText> : <p className="mt-1 text-xs text-muted-foreground">Cron belum pernah jalan</p>)}
-                      </TableCell>
-                      <TableCell className="max-w-96 align-top">
-                        {s.reel ? (
-                          <>
-                            <ExtLink href={s.reel.url}>Tonton</ExtLink>
-                            <p className="truncate text-xs text-muted-foreground">{s.reel.title}</p>
-                          </>
-                        ) : (
-                          <p className="truncate text-xs text-muted-foreground">{upcoming ? `Berikutnya: ${upcoming.title}` : "—"}</p>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      )}
 
       <Card className="gap-3 pb-3">
         <CardHeader>
@@ -194,13 +121,22 @@ export function FacebookReels({ active }: { active: boolean }) {
 
       <Card className="gap-3">
         <CardHeader>
-          <CardTitle>Antrean berikutnya</CardTitle>
-          <CardDescription>{d ? `${d.queue.length} video, diposting berurutan dari atas` : ""}</CardDescription>
+          <div className="min-w-0">
+            <CardTitle>Belum diposting</CardTitle>
+            <CardDescription className="mt-1.5">
+              {d ? `${d.queue.length} Shorts di atas 2.000 views yang belum ada di Halaman, views tertinggi dulu. Tidak diposting otomatis.` : ""}
+            </CardDescription>
+          </div>
+          <CardAction>
+            <GpcAction action="fb.reels" disabled={!d?.queue.length} title="Posting 1 Reel sekarang" description={d?.queue[0] ? `Diposting ke Halaman ${d.page}: ${d.queue[0].title}` : "Tidak ada video."}>
+              Posting sekarang
+            </GpcAction>
+          </CardAction>
         </CardHeader>
         <CardContent className="px-2 sm:px-3">
           <Table>
             <TableBody>
-              {d && !d.queue.length && <TableEmpty cols={3}>Antrean kosong, menunggu Shorts baru melewati 2.000 views.</TableEmpty>}
+              {d && !d.queue.length && <TableEmpty cols={3}>Kosong, menunggu Shorts baru melewati 2.000 views.</TableEmpty>}
               {d?.queue.slice(0, 10).map((v, i) => (
                 <TableRow key={v.youtube}>
                   <TableCell className="tabular w-0 align-top text-muted-foreground">{i + 1}</TableCell>
@@ -212,16 +148,6 @@ export function FacebookReels({ active }: { active: boolean }) {
               ))}
             </TableBody>
           </Table>
-        </CardContent>
-      </Card>
-
-      <Card className="gap-3">
-        <CardHeader>
-          <CardTitle>Log cron</CardTitle>
-          <CardDescription>~/.config/gpc-cli/fb-reels.log</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <LogView lines={d?.log || []} tone={logTone} empty={d ? "Log kosong (cron belum pernah jalan)." : "Memuat…"} className="max-h-[50vh]" />
         </CardContent>
       </Card>
     </div>

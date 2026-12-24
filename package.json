@@ -4,11 +4,10 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "build": "npm --prefix web install && npm --prefix web run build"
+    "build": "npm --prefix web install && npm --prefix web run build",
+    "test": "node --test"
   },
   "dependencies": {
-    "@playwright/mcp": "^0.0.86",
-    "codebase-memory-mcp": "^0.12.1",
     "mysql2": "^3.24.6",
     "pg": "^8.23.1",
     "ws": "^8.21.0"

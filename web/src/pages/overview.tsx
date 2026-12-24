@@ -119,7 +119,7 @@ function FreeUsageDialog({ open, onOpenChange, data }: { open: boolean; onOpenCh
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Pemakaian Model Free Hermes</DialogTitle>
+          <DialogTitle>Pemakaian model gratis Hermes</DialogTitle>
           <DialogDescription>
             {data
               ? `Combo "${data.combo}" · ${data.totalModels} model dari ${groups.length} provider. Hari ini ${data.usedToday} model terpakai (${data.percentToday.toFixed(0)}%), ${data.requestsToday} request. Sejak awal ${data.usedAll} model pernah dipakai.`
@@ -374,7 +374,7 @@ function RestartButton() {
     const yes = await ask({
       title: "Restart service dashboard?",
       description:
-        "Service akan berhenti beberapa detik lalu hidup lagi. Terminal web yang terbuka ikut tertutup, sesi login berakhir (harus masuk lagi), dan run MiMo yang sedang berjalan terputus lalu disambung otomatis.",
+        "Service akan berhenti beberapa detik lalu hidup lagi. Terminal web yang terbuka ikut tertutup dan sesi login berakhir (harus masuk lagi). Sesi Remote Claude tetap jalan.",
       confirmLabel: "Restart",
       destructive: true,
     });
@@ -510,7 +510,7 @@ export function Overview() {
             <Metric
               className="col-span-2 md:col-span-1"
               icon={Bot}
-              label="Model Free Usage"
+              label="Model gratis"
               value={free.data ? `${free.data.percentToday.toFixed(0)}%` : "—"}
               percent={free.data?.percentToday ?? 0}
               detail={free.data ? `${free.data.usedToday} / ${free.data.totalModels} model hari ini · ${free.data.requestsToday} request` : free.error ? "Gagal memuat" : "Memuat…"}

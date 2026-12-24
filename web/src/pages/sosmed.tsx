@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Camera, Gamepad2, TrainFront, SquarePlay, Clapperboard, AtSign, Share2 } from "lucide-react";
+import { Camera, TrainFront, SquarePlay, Clapperboard, AtSign, Share2 } from "lucide-react";
 import { DateFilter, ErrText, ExtLink, PostBadge, Thumb } from "@/components/automation";
 import { SubTabs, type SubTabDef } from "@/components/subtabs";
 import { ErrorNote, LogView, PageSizeSelect, Pager, RefreshButton, StatCard } from "@/components/common";
@@ -55,7 +55,7 @@ export type Overview = {
 };
 type Posts = { posts: Post[]; total: number; page: number; totalPages: number };
 
-const KIND: Record<string, string> = { news: "Berita", steam_deals: "Promo Steam", recap_saham: "Rekap saham", recap_crypto: "Rekap crypto" };
+const KIND: Record<string, string> = { news: "Berita", steam_deals: "Promo Steam" };
 // Menit sejak tengah malam WIB; jadwal di overview selalu untuk hari ini (WIB).
 const wibMinutes = () => {
   const [h, m] = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Jakarta" }).split(":").map(Number);
@@ -70,7 +70,6 @@ export const slotStatus = (s: Slot) => {
 };
 export const kindLabel = (x: { label?: string; kind: string }) => x.label || KIND[x.kind] || x.kind;
 const logTone = (l: string) => (/gagal|error|traceback/i.test(l) ? "err" : /posted|siap|diperbarui/.test(l) ? "ok" : "");
-// Tanggal produksi video outbox (mis. "2026-11-24") ditampilkan pendek, sejajar jam produksi konten.
 
 // Satu kartu jadwal seperti tab YouTube; kolom Akun hanya muncul bila ada lebih dari satu akun.
 function ScheduleCard({ title, accounts }: { title: string; accounts: Account[] }) {
@@ -149,10 +148,8 @@ konten dibuat scraper saat slot, diunggah n8n
   );
 }
 
-/** Posting otomatis satu platform Meta (Instagram/Facebook) dari scraper-social-api. `account` mengunci satu akun (sub-tab per konten). */
-function MetaPosts({ platform, account: fixedAccount, title, active }: { platform: string; account?: string; title: string; active: boolean }) {
-  const [accountPick, setAccountPick] = useState("");
-  const account = fixedAccount || accountPick;
+/** Posting otomatis satu platform Meta (Instagram/Facebook) dari scraper-social-api. */
+function MetaPosts({ platform, account, title, active }: { platform: string; account: string; title: string; active: boolean }) {
   const [status, setStatus] = useState("");
   const [date, setDate] = useState("");
   const [page, setPage] = useState(1);
@@ -171,8 +168,8 @@ function MetaPosts({ platform, account: fixedAccount, title, active }: { platfor
     placeholderData: keepPreviousData,
   });
   const logs = useQuery({
-    queryKey: ["sosmed-logs", fixedAccount || ""],
-    queryFn: () => api<{ lines: string[] }>(`/api/sosmed/logs?lines=200${fixedAccount ? `&account=${fixedAccount}` : ""}`),
+    queryKey: ["sosmed-logs", account],
+    queryFn: () => api<{ lines: string[] }>(`/api/sosmed/logs?lines=200&account=${account}`),
     enabled: active,
     refetchInterval: poll,
   });
@@ -217,16 +214,6 @@ function MetaPosts({ platform, account: fixedAccount, title, active }: { platfor
           </CardAction>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-2">
-          {!fixedAccount && (
-            <NativeSelect value={accountPick} onChange={(e) => filter(setAccountPick)(e.target.value)} className="w-40">
-              <option value="">Semua akun</option>
-              {d?.accounts.map((a) => (
-                <option key={a.key} value={a.key}>
-                  {a.handle || a.key}
-                </option>
-              ))}
-            </NativeSelect>
-          )}
           <NativeSelect value={status} onChange={(e) => filter(setStatus)(e.target.value)} className="w-36">
             <option value="">Semua status</option>
             <option value="posted">Terposting</option>
@@ -312,25 +299,12 @@ function MetaPosts({ platform, account: fixedAccount, title, active }: { platfor
   );
 }
 
-// Tab Instagram dibagi per konten (sekarang hanya Info Game; Kai & Kak Ara dihentikan 2026-12-08).
-const INSTAGRAMS: SubTabDef<"game">[] = [
-  { id: "game", label: "Info Game", icon: Gamepad2, Page: ({ active }) => <MetaPosts platform="instagram" account="game" title="Info Game" active={active} /> },
-];
-
+// Instagram: hanya @gitgit_infogame (SOSMED_FOCUS di server.js).
 function Instagram({ active }: { active: boolean }) {
-  return <SubTabs tabs={INSTAGRAMS} storageKey="dg-sosmed-instagram" active={active} />;
+  return <MetaPosts platform="instagram" account="game" title="Info Game" active={active} />;
 }
 
-// Isi tab YouTube: tiap channel/pipeline punya pemantauannya sendiri (jadwal, riwayat video, log service).
-const YOUTUBES: SubTabDef<"whatif">[] = [
-  { id: "whatif", label: "Andai Kereta", icon: TrainFront, Page: Whatif },
-];
-
-function Youtube({ active }: { active: boolean }) {
-  return <SubTabs tabs={YOUTUBES} storageKey="dg-sosmed-youtube" active={active} />;
-}
-
-// Facebook: Reels Andai Kereta dari gpc-cli (bukan scraper-social-api), satu sub-tab per halaman.
+// Facebook: Reels Andai Kereta dari gpc-cli (bukan scraper-social-api).
 const FACEBOOKS: SubTabDef<"andaikereta" | "groups">[] = [
   { id: "andaikereta", label: "Andai Kereta", icon: TrainFront, Page: FacebookReels },
   { id: "groups", label: "Bagikan ke grup", icon: Share2, Page: GroupShare },
@@ -340,18 +314,11 @@ function FacebookTab({ active }: { active: boolean }) {
   return <SubTabs tabs={FACEBOOKS} storageKey="dg-sosmed-facebook" active={active} />;
 }
 
-// Threads: akun @gitgitmiko lewat gpc-cli threads (Threads API resmi).
-const THREADS: SubTabDef<"gitgitmiko">[] = [{ id: "gitgitmiko", label: "@gitgitmiko", icon: AtSign, Page: ThreadsPage }];
-
-function ThreadsTab({ active }: { active: boolean }) {
-  return <SubTabs tabs={THREADS} storageKey="dg-sosmed-threads" active={active} />;
-}
-
 const SUBTABS: SubTabDef<"instagram" | "youtube" | "facebook" | "threads">[] = [
   { id: "instagram", label: "Instagram", icon: Camera, Page: Instagram },
-  { id: "youtube", label: "YouTube", icon: SquarePlay, Page: Youtube },
+  { id: "youtube", label: "YouTube", icon: SquarePlay, Page: Whatif },
   { id: "facebook", label: "Facebook", icon: Clapperboard, Page: FacebookTab },
-  { id: "threads", label: "Threads", icon: AtSign, Page: ThreadsTab },
+  { id: "threads", label: "Threads", icon: AtSign, Page: ThreadsPage },
 ];
 export function Sosmed({ active }: { active: boolean }) {
   return <SubTabs tabs={SUBTABS} storageKey="dg-sosmed-tab" active={active} />;
