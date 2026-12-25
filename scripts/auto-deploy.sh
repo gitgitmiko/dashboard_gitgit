@@ -111,6 +111,9 @@ case $repo in
   laci-gitgit)         # Docker (project laci); database di volume laci_db dan foto nota di laci_receipts tidak tersentuh
     docker_deploy
     ;;
+  gitgit_converter_doc)  # Docker (project konverter); tidak menyimpan data apa pun
+    docker_deploy
+    ;;
   gitgit3d)
     changed '^(app|engine|web)/' && restart gitgit3d
     ;;
