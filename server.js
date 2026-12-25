@@ -292,7 +292,7 @@ const KNOWN_PORTS = {
   8798: "Andai Kereta — API pipeline whatif-automation",
   8800: "gitgit3d — gambar ke 3D (3d.gitgitmiko.my.id)",
   8810: "Fill & Sign — tanda tangan PDF (sign.gitgitdev.my.id)",
-  8830: "GitGit Converter — Word ↔ PDF (convert.gitgitdev.my.id)",
+  8830: "Converter — Word ↔ PDF (convert.gitgitdev.my.id)",
   8971: "Frigate — NVR/deteksi objek CCTV (cctv.gitgitmiko.my.id)",
   20128: "9router — router/proxy model AI (9router.gitgitmiko.my.id)",
   20241: "cloudflared — metrik tunnel Cloudflare",
