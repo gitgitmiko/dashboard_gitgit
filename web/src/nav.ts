@@ -12,7 +12,7 @@ export const NAV_GROUPS: { id: NavGroup; label: string }[] = [
 
 export const NAV: { id: TabId; label: string; icon: LucideIcon; group: NavGroup }[] = [
   { id: "overview", label: "Ringkasan", icon: LayoutDashboard, group: "server" },
-  { id: "noi", label: "Noi", icon: Inbox, group: "server" },
+  { id: "noi", label: "Neu", icon: Inbox, group: "server" },
   { id: "files", label: "Folder", icon: FolderOpen, group: "server" },
   { id: "terminal", label: "Terminal", icon: SquareTerminal, group: "server" },
   { id: "remote", label: "Remote Claude", icon: Smartphone, group: "server" },

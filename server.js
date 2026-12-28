@@ -2107,7 +2107,7 @@ async function handleRequest(req, res) {
     return;
   }
 
-  // Tab Noi: yang butuh keputusan sekarang, status koordinator dan worker Herdr, repo yang belum tersimpan. Modul: noi.js (read-only)
+  // Tab Neu: yang butuh keputusan sekarang, status koordinator dan worker Herdr, repo yang belum tersimpan. Modul: noi.js (read-only)
   if (path === `${base}/api/noi` && req.method === "GET") {
     if (!requireAuth(req, res)) return;
     try {

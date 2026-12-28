@@ -1,5 +1,5 @@
-// Tab "Noi": apa yang butuh keputusan pengguna sekarang. Izin worker tetap dijawab di aplikasi Claude;
-// dari sini hanya ide.md yang ditulis, pilihan buatan Noi yang diteruskan, dan peringatan kalau izin terlalu lama menunggu.
+// Tab "Neu" (dulu Noi; nama berkas dan API tetap noi): apa yang butuh keputusan pengguna sekarang. Izin worker tetap dijawab di aplikasi Claude;
+// dari sini hanya ide.md yang ditulis, pilihan buatan Neu yang diteruskan, dan peringatan kalau izin terlalu lama menunggu.
 import { execFile } from "node:child_process";
 import { appendFile, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -20,7 +20,7 @@ const SESSIONS = join(homedir(), ".claude/sessions");
 const STILL_FAILING_MS = 6 * 60_000;
 const SECTIONS = { Berjalan: "running", "Menunggu pengguna": "waiting", Selesai: "done" };
 
-/** tugas.md milik Noi: "## Bagian" berisi baris "- tugas" (boleh bersambung ke baris menjorok).
+/** tugas.md milik Neu: "## Bagian" berisi baris "- tugas" (boleh bersambung ke baris menjorok).
  *  Tugas yang menunggu pengguna boleh punya pilihan jawaban: baris menjorok "* pilihan". */
 export function parseTasks(text) {
   const out = { running: [], waiting: [], done: [] };
@@ -42,7 +42,7 @@ export function parseTasks(text) {
 /** Gabungkan agen Herdr dengan berkas sesi Claude (link aplikasi dan sejak kapan statusnya begitu). */
 export function mergeAgents(agents, sessions) {
   const byId = new Map(sessions.map((s) => [s.sessionId, s]));
-  const rows = agents.filter((a) => a.name === "noi" || a.name?.startsWith("w-")).map((a) => {
+  const rows = agents.filter((a) => a.name === "neu" || a.name?.startsWith("w-")).map((a) => {
     const s = byId.get(a.agent_session?.value);
     const id = s?.bridgeSessionId;
     return {
@@ -55,15 +55,15 @@ export function mergeAgents(agents, sessions) {
       seq: a.state_change_seq ?? null,
     };
   });
-  return { noi: rows.find((r) => r.name === "noi") || null, workers: rows.filter((r) => r.name !== "noi") };
+  return { noi: rows.find((r) => r.name === "neu") || null, workers: rows.filter((r) => r.name !== "neu") };
 }
 
 /** Daftar "perlu Anda", yang butuh jawaban lebih dulu lalu yang gagal. */
 export function buildInbox({ herdrError, noi, workers, tasks, automation, events, now = Date.now() }) {
   const items = [];
   if (herdrError) items.push({ kind: "herdr", title: "Herdr tidak menjawab", detail: herdrError });
-  else if (!noi) items.push({ kind: "herdr", title: "Noi tidak menyala", detail: "Nyalakan lagi lewat Herdr di server." });
-  if (noi?.status === "blocked") items.push({ kind: "izin", title: "Noi menunggu jawaban", detail: noi.screen, link: noi.link, at: noi.since });
+  else if (!noi) items.push({ kind: "herdr", title: "Neu tidak menyala", detail: "Nyalakan lagi lewat Herdr di server." });
+  if (noi?.status === "blocked") items.push({ kind: "izin", title: "Neu menunggu jawaban", detail: noi.screen, link: noi.link, at: noi.since });
   for (const w of workers) {
     if (w.status === "blocked") items.push({ kind: "izin", title: `Worker ${w.repo} menunggu izin`, detail: w.screen, link: w.link, at: w.since });
   }
@@ -130,7 +130,7 @@ const fail = (status, message) => Object.assign(new Error(message), { status });
 
 export const parseIdeas = (text) => text.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.slice(2).trim());
 
-/** Titip ide: satu ide satu baris. Noi mengerjakannya hanya kalau pengguna memintanya. */
+/** Titip ide: satu ide satu baris. Neu mengerjakannya hanya kalau pengguna memintanya. */
 export async function addIdea(text, { file = IDEAS, day = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" }) } = {}) {
   const idea = String(text ?? "").replace(/\s+/g, " ").trim();
   if (!idea) throw fail(400, "Ide masih kosong");
@@ -161,20 +161,20 @@ export function inputEmpty(ansi) {
 
 let answering = false;
 
-/** Teruskan pilihan yang ditulis Noi sendiri di tugas.md sebagai pesan pengguna. Teks bebas ditolak. */
-export async function answerTask(task, option, { file = TASKS, agent = "noi" } = {}) {
+/** Teruskan pilihan yang ditulis Neu sendiri di tugas.md sebagai pesan pengguna. Teks bebas ditolak. */
+export async function answerTask(task, option, { file = TASKS, agent = "neu" } = {}) {
   const { waiting } = parseTasks(await readFile(file, "utf8").catch(() => ""));
   if (!waiting.some((t) => t.title === task && t.options.includes(option))) throw fail(404, "Pilihan ini sudah tidak berlaku");
   if (answering) throw fail(409, "Jawaban lain sedang dikirim");
   answering = true;
   try {
     const { agent_status: status, pane_id: pane } = JSON.parse(await herdr("agent", "get", agent)).result.agent;
-    if (status !== "idle" && status !== "done") throw fail(409, "Noi sedang sibuk. Coba lagi setelah selesai.");
+    if (status !== "idle" && status !== "done") throw fail(409, "Neu sedang sibuk. Coba lagi setelah selesai.");
     // Pesan ditempel di kotak yang sama dengan ketikan pengguna, jadi jangan menimpa kalimat yang belum dikirim.
-    if (!inputEmpty(await herdr("pane", "read", pane, "--source", "visible", "--ansi"))) throw fail(409, "Ada ketikan yang belum dikirim di layar Noi. Kirim atau hapus dulu.");
+    if (!inputEmpty(await herdr("pane", "read", pane, "--source", "visible", "--ansi"))) throw fail(409, "Ada ketikan yang belum dikirim di layar Neu. Kirim atau hapus dulu.");
     const text = `Jawabanku lewat tombol di dashboard untuk "${task}": ${option}`;
     await run(HERDR, ["agent", "prompt", agent, text, "--wait", "--until", "working", "--timeout", "10000"], { timeout: 15_000 }).catch(() => {
-      throw fail(502, "Belum pasti terkirim. Cek percakapan Noi di Claude sebelum mencoba lagi.");
+      throw fail(502, "Belum pasti terkirim. Cek percakapan Neu di Claude sebelum mencoba lagi.");
     });
   } finally {
     answering = false;
@@ -205,11 +205,11 @@ export function startAlerts(target = process.env.NOI_ALERT_TARGET) {
     const { noi, workers } = await agentStatus();
     for (const a of dueAlerts(seen, [noi, ...workers])) {
       // Isi perintahnya sengaja tidak dikirim; dibaca di aplikasi Claude.
-      const who = a.name === "noi" ? "Noi" : `Worker ${a.repo}`;
+      const who = a.name === "neu" ? "Neu" : `Worker ${a.repo}`;
       const text = `⏳ ${who} menunggu izin Anda lebih dari 5 menit.${a.link ? `\nJawab: ${a.link}` : ""}`;
       await run(HERMES, ["send", "-q", "-t", target, text], { timeout: 60_000 }).catch((err) => {
         seen.get(a.name).sent = false; // dicoba lagi menit berikutnya
-        console.error("Peringatan Noi gagal dikirim:", (err.stderr || err.message).trim().slice(0, 300));
+        console.error("Peringatan Neu gagal dikirim:", (err.stderr || err.message).trim().slice(0, 300));
       });
     }
   }, 60_000).unref();
