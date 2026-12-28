@@ -13,11 +13,11 @@ import { useAsk } from "@/lib/dialogs";
 import { fmtShort } from "@/lib/format";
 
 type Agent = { name: string; repo: string; status: string; link: string | null; since: number | null };
-type Item = { kind: "izin" | "tugas" | "otomasi" | "deploy" | "herdr"; title: string; detail?: string; link?: string | null; at?: number | string | null; tab?: string };
+type Item = { kind: "izin" | "tugas" | "otomasi" | "deploy" | "herdr"; title: string; detail?: string; link?: string | null; at?: number | string | null; tab?: string; options?: string[] };
 type Status = {
   noi: Agent | null;
   workers: Agent[];
-  tasks: { running: string[]; waiting: string[]; done: string[] };
+  tasks: { running: string[]; waiting: { title: string; options: string[] }[]; done: string[] };
   ideas: string[];
   repos: { name: string; branch: string; dirty: number; ahead: number }[];
   inbox: Item[];
@@ -44,9 +44,9 @@ function Section({ title, count, children }: { title: string; count?: number; ch
 
 const since = (t: Item["at"]) => (t ? fmtShort(new Date(t).toISOString()) : "");
 
-function OpenClaude({ link, label }: { link: string; label: string }) {
+function OpenClaude({ link, label, variant }: { link: string; label: string; variant?: "outline" }) {
   return (
-    <Button size="sm" asChild>
+    <Button size="sm" variant={variant} asChild>
       <a href={link} target="_blank" rel="noopener">
         {label} <ArrowUpRight />
       </a>
@@ -54,7 +54,24 @@ function OpenClaude({ link, label }: { link: string; label: string }) {
   );
 }
 
-function InboxCard({ item }: { item: Item }) {
+function InboxCard({ item, reload }: { item: Item; reload: () => Promise<unknown> }) {
+  const ask = useAsk();
+  const [busy, setBusy] = useState(false);
+
+  async function answer(option: string) {
+    if (!(await ask({ title: `Kirim "${option}" ke Noi?`, description: item.title, confirmLabel: "Kirim" }))) return;
+    setBusy(true);
+    try {
+      await postJson("/api/noi/answer", { task: item.title, option });
+      toast.success("Jawaban terkirim ke Noi");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      await reload();
+      setBusy(false);
+    }
+  }
+
   return (
     <Card className="gap-3 border-warning/40 py-4">
       <CardContent className="flex flex-col gap-3 px-4">
@@ -69,7 +86,12 @@ function InboxCard({ item }: { item: Item }) {
             <p className="text-sm break-words text-muted-foreground">{item.detail}</p>
           ))}
         <div className="flex flex-wrap gap-2 empty:hidden">
-          {item.link && <OpenClaude link={item.link} label="Jawab di Claude" />}
+          {item.options?.map((o) => (
+            <Button key={o} size="sm" className="h-auto min-h-8 whitespace-normal" disabled={busy} onClick={() => answer(o)}>
+              {o}
+            </Button>
+          ))}
+          {item.link && <OpenClaude link={item.link} label="Jawab di Claude" variant={item.options?.length ? "outline" : undefined} />}
           {item.tab && (
             <Button size="sm" variant="outline" asChild>
               <a href={`#/${item.tab}`}>Lihat detail</a>
@@ -216,7 +238,7 @@ export function Noi({ active }: { active: boolean }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center gap-3">
-        <p className="flex-1 text-sm text-muted-foreground">Hal yang butuh keputusan Anda. Tugas dan izin dijawab di aplikasi Claude.</p>
+        <p className="flex-1 text-sm text-muted-foreground">Hal yang butuh keputusan Anda. Pilihan dari Noi bisa dijawab di sini; izin dijawab di aplikasi Claude.</p>
         <RefreshButton onClick={() => refetch()} busy={isFetching} />
       </div>
       <ErrorNote>{error?.message}</ErrorNote>
@@ -226,8 +248,8 @@ export function Noi({ active }: { active: boolean }) {
           <Section title="Perlu Anda" count={data.inbox.length}>
             {data.inbox.length ? (
               <div className="grid gap-3 lg:grid-cols-2">
-                {data.inbox.map((item, i) => (
-                  <InboxCard key={i} item={item} />
+                {data.inbox.map((item) => (
+                  <InboxCard key={item.kind + item.title} item={item} reload={refetch} />
                 ))}
               </div>
             ) : (

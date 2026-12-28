@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { WebSocketServer } from "ws";
 import { collectCleanup, killCleanup } from "./cleanup.js";
-import { addIdea, noiStatus, removeIdea, startAlerts } from "./noi.js";
+import { addIdea, answerTask, noiStatus, removeIdea, startAlerts } from "./noi.js";
 import { listRepos, remoteStatus, restoreRemoteSessions, startRemote, stopRemote } from "./remote-claude.js";
 import { claudeUsage } from "./claude-usage.js";
 import { usageSummary as hermesUsage } from "./hermes-usage.js";
@@ -2129,8 +2129,8 @@ async function handleRequest(req, res) {
     return;
   }
 
-  const ideaAction = /^\/api\/noi\/ideas(\/delete)?$/.exec(path.slice(base.length));
-  if (path.startsWith(base) && ideaAction && req.method === "POST") {
+  const noiAction = /^\/api\/noi\/(ideas|ideas\/delete|answer)$/.exec(path.slice(base.length));
+  if (path.startsWith(base) && noiAction && req.method === "POST") {
     if (!requireAuth(req, res)) return;
     if (!String(req.headers["content-type"] || "").startsWith("application/json")) {
       sendJson(res, 415, { ok: false, message: "Harus JSON" });
@@ -2143,7 +2143,9 @@ async function handleRequest(req, res) {
       } catch {
         throw httpError(400, "JSON tidak valid");
       }
-      await (ideaAction[1] ? removeIdea(String(body.idea || "")) : addIdea(body.text));
+      if (noiAction[1] === "answer") await answerTask(body.task, body.option);
+      else if (noiAction[1] === "ideas") await addIdea(body.text);
+      else await removeIdea(String(body.idea || ""));
       sendJson(res, 200, { ok: true });
     } catch (err) {
       sendJson(res, err.status || 500, { ok: false, message: err.message });

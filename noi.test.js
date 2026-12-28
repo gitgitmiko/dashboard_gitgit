@@ -4,11 +4,35 @@ import test from "node:test";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addIdea, buildInbox, dueAlerts, mergeAgents, parseIdeas, parseTasks, removeIdea } from "./noi.js";
+import { addIdea, answerTask, buildInbox, dueAlerts, inputEmpty, mergeAgents, parseIdeas, parseTasks, removeIdea } from "./noi.js";
 
 test("tugas.md dibaca per bagian, termasuk baris sambungan", () => {
   const t = parseTasks("# Tugas\n\n## Berjalan\n- a\n  lanjutan a\n\n## Menunggu pengguna\n\n## Selesai\n- b\n- c\n");
   assert.deepEqual(t, { running: ["a lanjutan a"], waiting: [], done: ["b", "c"] });
+});
+
+test("pilihan jawaban hanya dibaca dari tugas yang menunggu pengguna", () => {
+  const t = parseTasks("## Berjalan\n- a\n  * rinci\n## Menunggu pengguna\n- 2026-12-28 x: commit?\n  53 berkas\n  * Commit saja\n  * Jangan dulu\n- tanpa pilihan\n");
+  assert.deepEqual(t.running, ["a * rinci"]);
+  assert.deepEqual(t.waiting, [{ title: "2026-12-28 x: commit? 53 berkas", options: ["Commit saja", "Jangan dulu"] }, { title: "tanpa pilihan", options: [] }]);
+});
+
+test("kotak ketik: saran redup dianggap kosong, ketikan pengguna tidak", () => {
+  const box = (s) => `hasil\r\n────\r\n❯\u00a0${s}\r\n────\r\n  auto mode on`;
+  assert.equal(inputEmpty(box("")), true);
+  assert.equal(inputEmpty(box("\x1b[0m\x1b[2mYa commit\x1b[0m")), true);
+  assert.equal(inputEmpty(box("\x1b[0mya, commit")), false);
+  assert.equal(inputEmpty(box("\r\n  baris kedua")), false);
+  assert.equal(inputEmpty("❯ 1. Yes\r\n  2. No"), false);
+  assert.equal(inputEmpty(""), false);
+});
+
+test("hanya pilihan yang ditulis Noi yang boleh dikirim", async () => {
+  const file = join(await mkdtemp(join(tmpdir(), "tugas-")), "tugas.md");
+  await writeFile(file, "## Menunggu pengguna\n- commit?\n  * Ya\n");
+  await assert.rejects(answerTask("commit?", "hapus semua", { file }), { status: 404 });
+  await assert.rejects(answerTask("lain", "Ya", { file }), { status: 404 });
+  await assert.rejects(answerTask(undefined, undefined, { file }), { status: 404 });
 });
 
 test("agen digabung dengan sesi Claude; Noi dipisah dari worker", () => {
@@ -35,7 +59,7 @@ test("yang butuh jawaban muncul sebelum kegagalan", () => {
     ...empty,
     noi: { status: "blocked", link: "https://claude.ai/code/session_x" },
     workers: [{ repo: "a", status: "blocked" }, { repo: "b", status: "working" }],
-    tasks: { waiting: ["push valoid?"] },
+    tasks: { waiting: [{ title: "push valoid?", options: ["Ya"] }] },
     automation: { timeline: [{ what: "Produksi", channel: "WhatIf", at: "06:00", status: "missed", detail: "x" }, { what: "ok", status: "ok" }], periodic: [{ name: "Backup", channel: "Server", status: "failed", detail: "y" }] },
     events: [],
   });

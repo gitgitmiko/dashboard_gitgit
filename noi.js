@@ -1,5 +1,5 @@
 // Tab "Noi": apa yang butuh keputusan pengguna sekarang. Izin worker tetap dijawab di aplikasi Claude;
-// yang ditulis dari sini hanya ide.md, dan peringatan kalau izin terlalu lama menunggu.
+// dari sini hanya ide.md yang ditulis, pilihan buatan Noi yang diteruskan, dan peringatan kalau izin terlalu lama menunggu.
 import { execFile } from "node:child_process";
 import { appendFile, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -20,16 +20,23 @@ const SESSIONS = join(homedir(), ".claude/sessions");
 const STILL_FAILING_MS = 6 * 60_000;
 const SECTIONS = { Berjalan: "running", "Menunggu pengguna": "waiting", Selesai: "done" };
 
-/** tugas.md milik Noi: "## Bagian" berisi baris "- tugas" (boleh bersambung ke baris menjorok). */
+/** tugas.md milik Noi: "## Bagian" berisi baris "- tugas" (boleh bersambung ke baris menjorok).
+ *  Tugas yang menunggu pengguna boleh punya pilihan jawaban: baris menjorok "* pilihan". */
 export function parseTasks(text) {
   const out = { running: [], waiting: [], done: [] };
   let list = null;
   for (const line of text.split("\n")) {
     if (line.startsWith("## ")) list = out[SECTIONS[line.slice(3).trim()]] || null;
-    else if (list && line.startsWith("- ")) list.push(line.slice(2).trim());
-    else if (list?.length && /^\s+\S/.test(line)) list[list.length - 1] += ` ${line.trim()}`;
+    else if (list && line.startsWith("- ")) list.push({ title: line.slice(2).trim(), options: [] });
+    else if (list?.length && /^\s+\S/.test(line)) {
+      const task = list.at(-1);
+      const option = list === out.waiting && /^\s+\* (.*\S)/.exec(line)?.[1];
+      if (option) task.options.push(option);
+      else task.title += ` ${line.trim()}`;
+    }
   }
-  return out;
+  const titles = (tasks) => tasks.map((t) => t.title);
+  return { running: titles(out.running), waiting: out.waiting, done: titles(out.done) };
 }
 
 /** Gabungkan agen Herdr dengan berkas sesi Claude (link aplikasi dan sejak kapan statusnya begitu). */
@@ -60,7 +67,7 @@ export function buildInbox({ herdrError, noi, workers, tasks, automation, events
   for (const w of workers) {
     if (w.status === "blocked") items.push({ kind: "izin", title: `Worker ${w.repo} menunggu izin`, detail: w.screen, link: w.link, at: w.since });
   }
-  for (const t of tasks.waiting) items.push({ kind: "tugas", title: t, link: noi?.link });
+  for (const t of tasks.waiting) items.push({ kind: "tugas", title: t.title, options: t.options, link: noi?.link });
   for (const r of automation.timeline) {
     if (r.status === "missed" || r.status === "failed")
       items.push({ kind: "otomasi", tab: "cron", title: `${r.what} ${r.status === "missed" ? "tidak jalan" : "gagal"}`, detail: `${r.channel} · ${r.at} · ${r.detail}` });
@@ -139,6 +146,39 @@ export async function removeIdea(idea, { file = IDEAS } = {}) {
   lines.splice(i, 1);
   await writeFile(`${file}.baru`, lines.join("\n"));
   await rename(`${file}.baru`, file);
+}
+
+/** Kotak ketik Claude kosong? Teks redup di dalamnya hanya saran, bukan ketikan pengguna. */
+export function inputEmpty(ansi) {
+  const lines = ansi.split(/\r?\n/);
+  const start = lines.findLastIndex((l) => l.replace(/\x1b\[[\d;]*m/g, "").startsWith("❯"));
+  if (start < 0) return false;
+  const length = lines.slice(start).findIndex((l) => l.replace(/\x1b\[[\d;]*m/g, "").startsWith("─"));
+  if (length < 0) return false;
+  const typed = lines.slice(start, start + length).join("").replace(/\x1b\[2m.*?\x1b\[(?:0|22)?m/g, "").replace(/\x1b\[[\d;]*m/g, "");
+  return !typed.slice(1).trim();
+}
+
+let answering = false;
+
+/** Teruskan pilihan yang ditulis Noi sendiri di tugas.md sebagai pesan pengguna. Teks bebas ditolak. */
+export async function answerTask(task, option, { file = TASKS, agent = "noi" } = {}) {
+  const { waiting } = parseTasks(await readFile(file, "utf8").catch(() => ""));
+  if (!waiting.some((t) => t.title === task && t.options.includes(option))) throw fail(404, "Pilihan ini sudah tidak berlaku");
+  if (answering) throw fail(409, "Jawaban lain sedang dikirim");
+  answering = true;
+  try {
+    const { agent_status: status, pane_id: pane } = JSON.parse(await herdr("agent", "get", agent)).result.agent;
+    if (status !== "idle" && status !== "done") throw fail(409, "Noi sedang sibuk. Coba lagi setelah selesai.");
+    // Pesan ditempel di kotak yang sama dengan ketikan pengguna, jadi jangan menimpa kalimat yang belum dikirim.
+    if (!inputEmpty(await herdr("pane", "read", pane, "--source", "visible", "--ansi"))) throw fail(409, "Ada ketikan yang belum dikirim di layar Noi. Kirim atau hapus dulu.");
+    const text = `Jawabanku lewat tombol di dashboard untuk "${task}": ${option}`;
+    await run(HERDR, ["agent", "prompt", agent, text, "--wait", "--until", "working", "--timeout", "10000"], { timeout: 15_000 }).catch(() => {
+      throw fail(502, "Belum pasti terkirim. Cek percakapan Noi di Claude sebelum mencoba lagi.");
+    });
+  } finally {
+    answering = false;
+  }
 }
 
 /** Agen yang sudah menunggu izin 5 menit dan belum diberitahukan. `seq` membedakan izin lama dan izin baru. */
