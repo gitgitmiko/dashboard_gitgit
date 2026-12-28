@@ -1,6 +1,6 @@
-import { Boxes, Bot, CalendarClock, LayoutGrid, Database, FolderOpen, LayoutDashboard, type LucideIcon, Rocket, ShieldCheck, Share2, Smartphone, SquareTerminal, Video, Cpu } from "lucide-react";
+import { Boxes, Bot, CalendarClock, LayoutGrid, Database, FolderOpen, LayoutDashboard, type LucideIcon, Rocket, ShieldCheck, Share2, Smartphone, SquareTerminal, Video, Cpu, Inbox } from "lucide-react";
 
-export type TabId = "overview" | "files" | "terminal" | "remote" | "hermes" | "database" | "scraper" | "cron" | "deploy" | "services" | "cctv" | "sosmed" | "konsol" | "security";
+export type TabId = "overview" | "noi" | "files" | "terminal" | "remote" | "hermes" | "database" | "scraper" | "cron" | "deploy" | "services" | "cctv" | "sosmed" | "konsol" | "security";
 
 export type NavGroup = "server" | "otomasi" | "produk";
 
@@ -12,6 +12,7 @@ export const NAV_GROUPS: { id: NavGroup; label: string }[] = [
 
 export const NAV: { id: TabId; label: string; icon: LucideIcon; group: NavGroup }[] = [
   { id: "overview", label: "Ringkasan", icon: LayoutDashboard, group: "server" },
+  { id: "noi", label: "Noi", icon: Inbox, group: "server" },
   { id: "files", label: "Folder", icon: FolderOpen, group: "server" },
   { id: "terminal", label: "Terminal", icon: SquareTerminal, group: "server" },
   { id: "remote", label: "Remote Claude", icon: Smartphone, group: "server" },

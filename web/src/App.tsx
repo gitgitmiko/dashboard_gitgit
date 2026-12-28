@@ -15,6 +15,7 @@ import { Deploy } from "@/pages/deploy";
 import { Services } from "@/pages/services";
 import { Security } from "@/pages/security";
 import { Sosmed } from "@/pages/sosmed";
+import { Noi } from "@/pages/noi";
 import { Overview } from "@/pages/overview";
 import { RemoteClaude } from "@/pages/remote-claude";
 import { Konsol } from "@/pages/konsol";
@@ -25,6 +26,7 @@ const HermesChat = lazy(() => import("@/pages/hermes-chat").then((m) => ({ defau
 
 const PAGES: Record<TabId, ComponentType<{ tab: TabId; active: boolean }>> = {
   overview: Overview,
+  noi: Noi,
   files: Files,
   terminal: TerminalPage,
   remote: RemoteClaude,

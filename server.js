@@ -12,6 +12,7 @@ import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { WebSocketServer } from "ws";
 import { collectCleanup, killCleanup } from "./cleanup.js";
+import { noiStatus } from "./noi.js";
 import { listRepos, remoteStatus, restoreRemoteSessions, startRemote, stopRemote } from "./remote-claude.js";
 import { usageSummary as hermesUsage } from "./hermes-usage.js";
 import * as hermesChat from "./hermes-chat.js";
@@ -2099,6 +2100,17 @@ async function handleRequest(req, res) {
     if (!requireAuth(req, res)) return;
     try {
       sendJson(res, 200, { ok: true, ...(await IDEAS[ideasMatch[1]]()) });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+
+  // Tab Noi: yang butuh keputusan sekarang, status koordinator dan worker Herdr, repo yang belum tersimpan. Modul: noi.js (read-only)
+  if (path === `${base}/api/noi` && req.method === "GET") {
+    if (!requireAuth(req, res)) return;
+    try {
+      sendJson(res, 200, { ok: true, ...(await noiStatus({ reposDir: REPOS_DIR })) });
     } catch (err) {
       sendJson(res, 500, { ok: false, message: err.message });
     }
