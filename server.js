@@ -14,6 +14,7 @@ import { WebSocketServer } from "ws";
 import { collectCleanup, killCleanup } from "./cleanup.js";
 import { addIdea, noiStatus, removeIdea, startAlerts } from "./noi.js";
 import { listRepos, remoteStatus, restoreRemoteSessions, startRemote, stopRemote } from "./remote-claude.js";
+import { claudeUsage } from "./claude-usage.js";
 import { usageSummary as hermesUsage } from "./hermes-usage.js";
 import * as hermesChat from "./hermes-chat.js";
 import { dbDatabases, dbOverview, dbQueries, dbRows, dbTables } from "./db-monitor.js";
@@ -2111,6 +2112,17 @@ async function handleRequest(req, res) {
     if (!requireAuth(req, res)) return;
     try {
       sendJson(res, 200, { ok: true, ...(await noiStatus({ reposDir: REPOS_DIR })) });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+
+  // Pemakaian token Claude Code 7 hari per repo. Modul: claude-usage.js (read-only)
+  if (path === `${base}/api/noi/usage` && req.method === "GET") {
+    if (!requireAuth(req, res)) return;
+    try {
+      sendJson(res, 200, { ok: true, ...(await claudeUsage()) });
     } catch (err) {
       sendJson(res, 500, { ok: false, message: err.message });
     }

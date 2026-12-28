@@ -6,6 +6,7 @@ import { ErrorNote, RefreshButton } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, postJson } from "@/lib/api";
 import { useAsk } from "@/lib/dialogs";
@@ -166,6 +167,45 @@ function Ideas({ ideas, reload }: { ideas: string[]; reload: () => Promise<unkno
   );
 }
 
+type Usage = { days: number; total: number; today: number; unknown: string[]; groups: { name: string; cost: number; today: number; answers: number; share: number }[] };
+
+const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%` : "0%");
+
+function UsageSection({ active }: { active: boolean }) {
+  const { data, error } = useQuery({
+    queryKey: ["noi-usage"],
+    queryFn: () => api<Usage>("/api/noi/usage"),
+    enabled: active,
+    refetchInterval: active ? 60_000 : false,
+  });
+  return (
+    <Section title="Pemakaian Claude 7 hari">
+      <ErrorNote>{error?.message}</ErrorNote>
+      {!data && !error && <Skeleton className="h-40 rounded-xl" />}
+      {data && (
+        <Card className="py-0">
+          <ul className="divide-y">
+            {data.groups.map((g) => (
+              <li key={g.name} className="flex flex-col gap-2 px-4 py-3 text-sm">
+                <div className="flex items-baseline gap-3">
+                  <span className="min-w-0 flex-1 truncate font-medium">{g.name}</span>
+                  {g.today > 0 && <span className="tabular text-xs text-muted-foreground">{pct(g.today, data.today)} hari ini</span>}
+                  <span className="tabular w-14 text-right font-semibold">{pct(g.cost, data.total)}</span>
+                </div>
+                <Progress value={g.share * 100} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Bagian dari seluruh pemakaian Claude Code di server ini, termasuk otomasi. Dibobot dengan tarif API, jadi perkiraan, bukan sisa kuota paket Anda. "Sesi langsung" adalah sesi di luar folder repo.
+        {data?.unknown.length ? ` Belum terhitung: ${data.unknown.join(", ")}.` : ""}
+      </p>
+    </Section>
+  );
+}
+
 export function Noi({ active }: { active: boolean }) {
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ["noi"],
@@ -234,6 +274,8 @@ export function Noi({ active }: { active: boolean }) {
               </Card>
             </Section>
           )}
+
+          <UsageSection active={active} />
 
           {data.tasks.done.length > 0 && (
             <Section title="Riwayat Noi">
