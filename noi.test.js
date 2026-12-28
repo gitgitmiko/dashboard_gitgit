@@ -27,7 +27,7 @@ test("kotak ketik: saran redup dianggap kosong, ketikan pengguna tidak", () => {
   assert.equal(inputEmpty(""), false);
 });
 
-test("hanya pilihan yang ditulis Noi yang boleh dikirim", async () => {
+test("hanya pilihan yang ditulis Neu yang boleh dikirim", async () => {
   const file = join(await mkdtemp(join(tmpdir(), "tugas-")), "tugas.md");
   await writeFile(file, "## Menunggu pengguna\n- commit?\n  * Ya\n");
   await assert.rejects(answerTask("commit?", "hapus semua", { file }), { status: 404 });
@@ -35,16 +35,16 @@ test("hanya pilihan yang ditulis Noi yang boleh dikirim", async () => {
   await assert.rejects(answerTask(undefined, undefined, { file }), { status: 404 });
 });
 
-test("agen digabung dengan sesi Claude; Noi dipisah dari worker", () => {
+test("agen digabung dengan sesi Claude; Neu dipisah dari worker", () => {
   const agents = mergeAgents(
     [
-      { name: "noi", agent_status: "idle", cwd: "/r/koordinator", pane_id: "w1:p1", state_change_seq: 7, agent_session: { value: "s1" } },
+      { name: "neu", agent_status: "idle", cwd: "/r/koordinator", pane_id: "w1:p1", state_change_seq: 7, agent_session: { value: "s1" } },
       { name: "w-valoid-mobile", agent_status: "blocked", cwd: "/r/valoid-mobile", pane_id: "w2:p1", agent_session: { value: "s2" } },
       { agent_status: "working", cwd: "/r/lain", pane_id: "w3:p1" },
     ],
     [{ sessionId: "s2", bridgeSessionId: "session_abc", statusUpdatedAt: 1000 }, { sessionId: "s1", bridgeSessionId: "javascript:alert(1)" }],
   );
-  assert.deepEqual(agents.noi, { name: "noi", repo: "koordinator", status: "idle", pane: "w1:p1", link: null, since: null, seq: 7 });
+  assert.deepEqual(agents.noi, { name: "neu", repo: "koordinator", status: "idle", pane: "w1:p1", link: null, since: null, seq: 7 });
   assert.deepEqual(agents.workers, [{ name: "w-valoid-mobile", repo: "valoid-mobile", status: "blocked", pane: "w2:p1", link: "https://claude.ai/code/session_abc", since: 1000, seq: null }]);
 });
 
@@ -64,7 +64,7 @@ test("yang butuh jawaban muncul sebelum kegagalan", () => {
     events: [],
   });
   assert.deepEqual(items.map((i) => [i.kind, i.title]), [
-    ["izin", "Noi menunggu jawaban"], ["izin", "Worker a menunggu izin"], ["tugas", "push valoid?"],
+    ["izin", "Neu menunggu jawaban"], ["izin", "Worker a menunggu izin"], ["tugas", "push valoid?"],
     ["otomasi", "Produksi tidak jalan"], ["otomasi", "Backup gagal"],
   ]);
 });
@@ -77,8 +77,8 @@ test("deploy gagal hanya muncul selama masih gagal: dicoba ulang tiap 2 menit, j
   assert.deepEqual(items.map((i) => i.title), ["Deploy b gagal"]);
 });
 
-test("Noi yang mati dan Herdr yang tidak menjawab diberitahukan", () => {
-  assert.equal(buildInbox({ ...empty, noi: null })[0].title, "Noi tidak menyala");
+test("Neu yang mati dan Herdr yang tidak menjawab diberitahukan", () => {
+  assert.equal(buildInbox({ ...empty, noi: null })[0].title, "Neu tidak menyala");
   assert.equal(buildInbox({ ...empty, noi: null, herdrError: "putus" })[0].title, "Herdr tidak menjawab");
 });
 
@@ -115,7 +115,7 @@ test("ide disimpan satu baris, bisa dihapus tepat satu, dan masukan kosong ditol
   await assert.rejects(removeIdea("tidak ada", { file }), { status: 404 });
 });
 
-test("catatan yang ditulis Noi di antara ide tidak hilang saat ide dihapus", async () => {
+test("catatan yang ditulis Neu di antara ide tidak hilang saat ide dihapus", async () => {
   const file = join(await mkdtemp(join(tmpdir(), "ide-")), "ide.md");
   await writeFile(file, "# Ide\n\ncatatan\n- a\n- b\n");
   await removeIdea("a", { file });

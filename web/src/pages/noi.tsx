@@ -59,11 +59,11 @@ function InboxCard({ item, reload }: { item: Item; reload: () => Promise<unknown
   const [busy, setBusy] = useState(false);
 
   async function answer(option: string) {
-    if (!(await ask({ title: `Kirim "${option}" ke Noi?`, description: item.title, confirmLabel: "Kirim" }))) return;
+    if (!(await ask({ title: `Kirim "${option}" ke Neu?`, description: item.title, confirmLabel: "Kirim" }))) return;
     setBusy(true);
     try {
       await postJson("/api/noi/answer", { task: item.title, option });
-      toast.success("Jawaban terkirim ke Noi");
+      toast.success("Jawaban terkirim ke Neu");
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -165,7 +165,7 @@ function Ideas({ ideas, reload }: { ideas: string[]; reload: () => Promise<unkno
       <form onSubmit={add} className="flex flex-col gap-2">
         <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} rows={2} className="w-full rounded-lg border bg-transparent px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:text-sm" aria-label="Ide baru" placeholder="Tulis ide singkat, misalnya: Valoid, tambah mode gelap" />
         <div className="flex items-center gap-3">
-          <p className="flex-1 text-xs text-muted-foreground">Hanya disimpan. Untuk mengerjakannya, bilang ke Noi: "lihat ide".</p>
+          <p className="flex-1 text-xs text-muted-foreground">Hanya disimpan. Untuk mengerjakannya, bilang ke Neu: "lihat ide".</p>
           <Button size="sm" type="submit" disabled={busy || !text.trim()}>
             <Plus /> Simpan
           </Button>
@@ -238,7 +238,7 @@ export function Noi({ active }: { active: boolean }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center gap-3">
-        <p className="flex-1 text-sm text-muted-foreground">Hal yang butuh keputusan Anda. Pilihan dari Noi bisa dijawab di sini; izin dijawab di aplikasi Claude.</p>
+        <p className="flex-1 text-sm text-muted-foreground">Hal yang butuh keputusan Anda. Pilihan dari Neu bisa dijawab di sini; izin dijawab di aplikasi Claude.</p>
         <RefreshButton onClick={() => refetch()} busy={isFetching} />
       </div>
       <ErrorNote>{error?.message}</ErrorNote>
@@ -265,7 +265,7 @@ export function Noi({ active }: { active: boolean }) {
             <Section title="Agen">
               <Card className="py-0">
                 <ul className="divide-y">
-                  <AgentRow agent={data.noi} title="Noi" />
+                  <AgentRow agent={data.noi} title="Neu" />
                   {data.workers.map((w) => (
                     <AgentRow key={w.name} agent={w} title={w.repo} />
                   ))}
@@ -300,7 +300,7 @@ export function Noi({ active }: { active: boolean }) {
           <UsageSection active={active} />
 
           {data.tasks.done.length > 0 && (
-            <Section title="Riwayat Noi">
+            <Section title="Riwayat Neu">
               <TaskList tasks={data.tasks.done.slice(0, 10)} />
             </Section>
           )}

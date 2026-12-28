@@ -1,4 +1,4 @@
-// Pemakaian token Claude Code per repo, dari transkrip di ~/.claude/projects (tab Noi, hanya baca).
+// Pemakaian token Claude Code per repo, dari transkrip di ~/.claude/projects (tab Neu, hanya baca).
 import { createReadStream } from "node:fs";
 import { glob, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -27,7 +27,7 @@ export function costOf(model, u) {
 export function groupOf(cwd, home = homedir()) {
   const repos = `${home}/github-repos/`;
   if (cwd.startsWith(repos)) return cwd.slice(repos.length).split("/")[0];
-  return cwd.startsWith(`${home}/koordinator`) ? "Noi" : "Sesi langsung";
+  return cwd.startsWith(`${home}/koordinator`) ? "Neu" : "Sesi langsung";
 }
 
 async function readTranscript(file) {

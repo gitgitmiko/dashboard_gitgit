@@ -16,10 +16,10 @@ test("biaya memakai tarif tiap jenis token", () => {
   assert.equal(costOf("model-baru", u), null);
 });
 
-test("folder sesi dipetakan ke repo, Noi, atau sesi langsung", () => {
+test("folder sesi dipetakan ke repo, Neu, atau sesi langsung", () => {
   const home = "/home/u";
   assert.equal(groupOf("/home/u/github-repos/valoid-mobile/app", home), "valoid-mobile");
-  assert.equal(groupOf("/home/u/koordinator", home), "Noi");
+  assert.equal(groupOf("/home/u/koordinator", home), "Neu");
   assert.equal(groupOf("/home/u", home), "Sesi langsung");
 });
 
@@ -29,11 +29,11 @@ test("jawaban yang tercatat berulang dihitung sekali, termasuk lintas berkas; ya
   const a = "/home/u/github-repos/a";
   await writeFile(join(dir, "p/s1.jsonl"), row("m1", a, 100) + row("m1", a, 100) + "rusak{\n" + row("tua", a, 999, "2026-12-01T00:00:00Z") + row("m0", a, 5, "2026-12-28T11:00:00Z", "<synthetic>"));
   await writeFile(join(dir, "p/s2.jsonl"), row("m1", a, 100));
-  await writeFile(join(dir, "p/s3.jsonl"), row("m2", "/home/u/koordinator", 300, "2026-12-25T00:00:00Z") + row("m2b", a, 0, "2026-12-25T00:00:00Z")); // pindah folder tetap milik Noi
+  await writeFile(join(dir, "p/s3.jsonl"), row("m2", "/home/u/koordinator", 300, "2026-12-25T00:00:00Z") + row("m2b", a, 0, "2026-12-25T00:00:00Z")); // pindah folder tetap milik Neu
   await writeFile(join(dir, "p/s1/subagents/agent-x.jsonl"), row("m3", a, 100));
   const read = () => claudeUsage({ dir, home: "/home/u", now });
   const first = await read();
-  assert.deepEqual(first.groups.map((g) => [g.name, g.output, Math.round(g.share * 100)]), [["Noi", 300, 60], ["a", 200, 40]]);
+  assert.deepEqual(first.groups.map((g) => [g.name, g.output, Math.round(g.share * 100)]), [["Neu", 300, 60], ["a", 200, 40]]);
   assert.equal(first.groups[0].today, 0);
   assert.equal(first.groups[1].today, first.groups[1].cost);
   await appendFile(join(dir, "p/s2.jsonl"), row("m4", a, 300)); // berkas yang bertambah dibaca ulang
