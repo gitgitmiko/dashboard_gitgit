@@ -75,7 +75,10 @@ git fetch --quiet origin "$branch"
 head=$(git rev-parse HEAD)
 new=$(git rev-parse "origin/$branch")
 # Dihitung dari deploy terakhir yang selesai, bukan HEAD: kalau langkah sesudah pull gagal, putaran berikutnya mengulangnya.
-old=$(cat "$DONE/$repo" 2>/dev/null || echo "$head")
+# Belum ada catatan: mulai dari commit yang sudah ada di lokal dan origin. Tanpa ini, commit yang dibuat di server ini
+# (HEAD sudah sama dengan origin sesudah push) tidak pernah terlihat sebagai commit baru.
+[ -s "$DONE/$repo" ] || git merge-base HEAD "origin/$branch" >"$DONE/$repo"
+old=$(cat "$DONE/$repo")
 git cat-file -e "$old^{commit}" 2>/dev/null || old=$head
 [ "$old" = "$new" ] && [ "$head" = "$new" ] && exit 0
 
