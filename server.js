@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { WebSocketServer } from "ws";
 import { collectCleanup, killCleanup } from "./cleanup.js";
-import { noiStatus } from "./noi.js";
+import { addIdea, noiStatus, removeIdea, startAlerts } from "./noi.js";
 import { listRepos, remoteStatus, restoreRemoteSessions, startRemote, stopRemote } from "./remote-claude.js";
 import { usageSummary as hermesUsage } from "./hermes-usage.js";
 import * as hermesChat from "./hermes-chat.js";
@@ -2117,6 +2117,28 @@ async function handleRequest(req, res) {
     return;
   }
 
+  const ideaAction = /^\/api\/noi\/ideas(\/delete)?$/.exec(path.slice(base.length));
+  if (path.startsWith(base) && ideaAction && req.method === "POST") {
+    if (!requireAuth(req, res)) return;
+    if (!String(req.headers["content-type"] || "").startsWith("application/json")) {
+      sendJson(res, 415, { ok: false, message: "Harus JSON" });
+      return;
+    }
+    try {
+      let body;
+      try {
+        body = JSON.parse(await readBody(req));
+      } catch {
+        throw httpError(400, "JSON tidak valid");
+      }
+      await (ideaAction[1] ? removeIdea(String(body.idea || "")) : addIdea(body.text));
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      sendJson(res, err.status || 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+
   // Linimasa otomasi hari ini: produksi crontab, riset whatif, job berkala (modul cron.js); read-only, tab Otomasi.
   if (path === `${base}/api/cron` && req.method === "GET") {
     if (!requireAuth(req, res)) return;
@@ -2454,6 +2476,7 @@ server.on("upgrade", (req, socket, head) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Dashboard listening on http://${HOST}:${PORT}${BASE}/`);
+  startAlerts();
   // Sesi Remote Claude yang masih hidup dari sebelum restart disambungkan lagi, bukan dibuat baru.
   if (existsSync(PTY_BRIDGE) && existsSync(PYTHON)) {
     restoreRemoteSessions({ reposDir: REPOS_DIR, termSessions, createTermSession, maxTerm: MAX_TERM })

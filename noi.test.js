@@ -1,7 +1,10 @@
 // node --test noi.test.js
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildInbox, mergeAgents, parseTasks } from "./noi.js";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { addIdea, buildInbox, dueAlerts, mergeAgents, parseIdeas, parseTasks, removeIdea } from "./noi.js";
 
 test("tugas.md dibaca per bagian, termasuk baris sambungan", () => {
   const t = parseTasks("# Tugas\n\n## Berjalan\n- a\n  lanjutan a\n\n## Menunggu pengguna\n\n## Selesai\n- b\n- c\n");
@@ -11,14 +14,14 @@ test("tugas.md dibaca per bagian, termasuk baris sambungan", () => {
 test("agen digabung dengan sesi Claude; Noi dipisah dari worker", () => {
   const agents = mergeAgents(
     [
-      { name: "noi", agent_status: "idle", cwd: "/r/koordinator", pane_id: "w1:p1", agent_session: { value: "s1" } },
+      { name: "noi", agent_status: "idle", cwd: "/r/koordinator", pane_id: "w1:p1", state_change_seq: 7, agent_session: { value: "s1" } },
       { name: "w-valoid-mobile", agent_status: "blocked", cwd: "/r/valoid-mobile", pane_id: "w2:p1", agent_session: { value: "s2" } },
       { agent_status: "working", cwd: "/r/lain", pane_id: "w3:p1" },
     ],
     [{ sessionId: "s2", bridgeSessionId: "session_abc", statusUpdatedAt: 1000 }, { sessionId: "s1", bridgeSessionId: "javascript:alert(1)" }],
   );
-  assert.deepEqual(agents.noi, { name: "noi", repo: "koordinator", status: "idle", pane: "w1:p1", link: null, since: null });
-  assert.deepEqual(agents.workers, [{ name: "w-valoid-mobile", repo: "valoid-mobile", status: "blocked", pane: "w2:p1", link: "https://claude.ai/code/session_abc", since: 1000 }]);
+  assert.deepEqual(agents.noi, { name: "noi", repo: "koordinator", status: "idle", pane: "w1:p1", link: null, since: null, seq: 7 });
+  assert.deepEqual(agents.workers, [{ name: "w-valoid-mobile", repo: "valoid-mobile", status: "blocked", pane: "w2:p1", link: "https://claude.ai/code/session_abc", since: 1000, seq: null }]);
 });
 
 const empty = { noi: { status: "idle" }, workers: [], tasks: { waiting: [] }, automation: { timeline: [], periodic: [] }, events: [] };
@@ -53,4 +56,44 @@ test("deploy gagal hanya muncul selama masih gagal: dicoba ulang tiap 2 menit, j
 test("Noi yang mati dan Herdr yang tidak menjawab diberitahukan", () => {
   assert.equal(buildInbox({ ...empty, noi: null })[0].title, "Noi tidak menyala");
   assert.equal(buildInbox({ ...empty, noi: null, herdrError: "putus" })[0].title, "Herdr tidak menjawab");
+});
+
+const min = 60_000;
+test("peringatan dikirim sekali setelah 5 menit, dan lagi untuk izin berikutnya", () => {
+  const seen = new Map();
+  const a = (seq, status = "blocked") => [{ name: "w-a", status, seq }];
+  assert.deepEqual(dueAlerts(seen, a(1), 0), []);
+  assert.deepEqual(dueAlerts(seen, a(1), 4 * min), []);
+  assert.equal(dueAlerts(seen, a(1), 5 * min).length, 1);
+  assert.deepEqual(dueAlerts(seen, a(1), 60 * min), []);
+  assert.deepEqual(dueAlerts(seen, a(2), 61 * min), []); // izin baru, hitungan mulai lagi
+  assert.equal(dueAlerts(seen, a(2), 66 * min).length, 1);
+});
+
+test("izin yang dijawab sebelum 5 menit tidak dikirim", () => {
+  const seen = new Map();
+  dueAlerts(seen, [{ name: "w-a", status: "blocked", seq: 1 }], 0);
+  assert.deepEqual(dueAlerts(seen, [{ name: "w-a", status: "working", seq: 2 }], 6 * min), []);
+  assert.equal(seen.size, 0);
+});
+
+test("ide disimpan satu baris, bisa dihapus tepat satu, dan masukan kosong ditolak", async () => {
+  const file = join(await mkdtemp(join(tmpdir(), "ide-")), "ide.md");
+  await addIdea("  tombol\n## Selesai\n- palsu ", { file, day: "2026-12-28" });
+  await addIdea("kedua", { file, day: "2026-12-28" });
+  await addIdea("kedua", { file, day: "2026-12-28" });
+  const ideas = parseIdeas(await readFile(file, "utf8"));
+  assert.deepEqual(ideas, ["2026-12-28 tombol ## Selesai - palsu", "2026-12-28 kedua", "2026-12-28 kedua"]);
+  await removeIdea(ideas[1], { file });
+  assert.equal(parseIdeas(await readFile(file, "utf8")).length, 2);
+  await assert.rejects(addIdea(" \n ", { file }), { status: 400 });
+  await assert.rejects(addIdea("x".repeat(1001), { file }), { status: 400 });
+  await assert.rejects(removeIdea("tidak ada", { file }), { status: 404 });
+});
+
+test("catatan yang ditulis Noi di antara ide tidak hilang saat ide dihapus", async () => {
+  const file = join(await mkdtemp(join(tmpdir(), "ide-")), "ide.md");
+  await writeFile(file, "# Ide\n\ncatatan\n- a\n- b\n");
+  await removeIdea("a", { file });
+  assert.equal(await readFile(file, "utf8"), "# Ide\n\ncatatan\n- b\n");
 });

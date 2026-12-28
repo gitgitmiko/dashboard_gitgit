@@ -1,6 +1,7 @@
-// Tab "Noi": apa yang butuh keputusan pengguna sekarang. Hanya membaca; izin worker tetap dijawab di aplikasi Claude.
+// Tab "Noi": apa yang butuh keputusan pengguna sekarang. Izin worker tetap dijawab di aplikasi Claude;
+// yang ditulis dari sini hanya ide.md, dan peringatan WhatsApp kalau izin terlalu lama menunggu.
 import { execFile } from "node:child_process";
-import { readFile, readdir } from "node:fs/promises";
+import { appendFile, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
@@ -11,6 +12,9 @@ import { listRepos } from "./remote-claude.js";
 const run = promisify(execFile);
 const HERDR = process.env.HERDR_BIN || join(homedir(), ".local/bin/herdr");
 const TASKS = process.env.NOI_TASKS || join(homedir(), "koordinator/tugas.md");
+const IDEAS = process.env.NOI_IDEAS || join(homedir(), "koordinator/ide.md");
+const HERMES = process.env.HERMES_BIN || join(homedir(), ".hermes/hermes-agent/.hermes/bin/hermes");
+const ALERT_AFTER_MS = 5 * 60_000;
 const SESSIONS = join(homedir(), ".claude/sessions");
 // Deploy dicoba ulang tiap 2 menit dan diam kalau berhasil, jadi kegagalan yang lebih lama dari ini sudah pulih.
 const STILL_FAILING_MS = 6 * 60_000;
@@ -41,6 +45,7 @@ export function mergeAgents(agents, sessions) {
       pane: a.pane_id,
       link: /^session_\w+$/.test(id || "") ? `https://claude.ai/code/${id}` : null,
       since: s?.statusUpdatedAt || null,
+      seq: a.state_change_seq ?? null,
     };
   });
   return { noi: rows.find((r) => r.name === "noi") || null, workers: rows.filter((r) => r.name !== "noi") };
@@ -114,13 +119,70 @@ async function unsavedRepos(reposDir) {
   return rows.filter((r) => r.dirty || r.ahead).sort((a, b) => b.dirty - a.dirty || b.ahead - a.ahead);
 }
 
+const fail = (status, message) => Object.assign(new Error(message), { status });
+
+export const parseIdeas = (text) => text.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.slice(2).trim());
+
+/** Titip ide: satu ide satu baris. Noi mengerjakannya hanya kalau pengguna memintanya. */
+export async function addIdea(text, { file = IDEAS, day = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" }) } = {}) {
+  const idea = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!idea) throw fail(400, "Ide masih kosong");
+  if (idea.length > 1000) throw fail(400, "Ide maksimal 1.000 karakter");
+  await writeFile(file, "# Ide\n\n", { flag: "wx" }).catch((err) => { if (err.code !== "EEXIST") throw err; });
+  await appendFile(file, `- ${day} ${idea}\n`);
+}
+
+export async function removeIdea(idea, { file = IDEAS } = {}) {
+  const lines = (await readFile(file, "utf8").catch(() => "")).split("\n");
+  const i = lines.findIndex((l) => l.startsWith("- ") && l.slice(2).trim() === idea);
+  if (i < 0) throw fail(404, "Ide sudah tidak ada");
+  lines.splice(i, 1);
+  await writeFile(`${file}.baru`, lines.join("\n"));
+  await rename(`${file}.baru`, file);
+}
+
+/** Agen yang sudah menunggu izin 5 menit dan belum diberitahukan. `seq` membedakan izin lama dan izin baru. */
+export function dueAlerts(seen, agents, now = Date.now()) {
+  const blocked = agents.filter((a) => a?.status === "blocked");
+  for (const name of seen.keys()) if (!blocked.some((a) => a.name === name)) seen.delete(name);
+  return blocked.filter((a) => {
+    const s = seen.get(a.name);
+    if (!s || s.seq !== a.seq) {
+      seen.set(a.name, { seq: a.seq, at: now, sent: false });
+      return false;
+    }
+    if (s.sent || now - s.at < ALERT_AFTER_MS) return false;
+    s.sent = true;
+    return true;
+  });
+}
+
+/** Kirim WhatsApp kalau izin terlalu lama menunggu. Mati selama NOI_WA_TARGET tidak diisi. */
+export function startAlerts(target = process.env.NOI_WA_TARGET) {
+  if (!target) return;
+  const seen = new Map();
+  setInterval(async () => {
+    const { noi, workers } = await agentStatus();
+    for (const a of dueAlerts(seen, [noi, ...workers])) {
+      // Isi perintahnya sengaja tidak dikirim; dibaca di aplikasi Claude.
+      const who = a.name === "noi" ? "Noi" : `Worker ${a.repo}`;
+      const text = `⏳ ${who} menunggu izin Anda lebih dari 5 menit.${a.link ? `\nJawab: ${a.link}` : ""}`;
+      await run(HERMES, ["send", "-q", "-t", target, text], { timeout: 60_000 }).catch((err) => {
+        seen.get(a.name).sent = false; // dicoba lagi menit berikutnya
+        console.error("Peringatan Noi gagal dikirim:", (err.stderr || err.message).trim().slice(0, 300));
+      });
+    }
+  }, 60_000).unref();
+}
+
 export async function noiStatus({ reposDir }) {
-  const [agents, tasks, automation, deploy, repos] = await Promise.all([
+  const [agents, tasks, ideas, automation, deploy, repos] = await Promise.all([
     agentStatus(),
     readFile(TASKS, "utf8").catch(() => "").then(parseTasks),
+    readFile(IDEAS, "utf8").catch(() => "").then(parseIdeas),
     automationStatus(),
     deployStatus(3),
     unsavedRepos(reposDir),
   ]);
-  return { ...agents, tasks, repos, inbox: buildInbox({ ...agents, tasks, automation, events: deploy.events }) };
+  return { ...agents, tasks, ideas, repos, inbox: buildInbox({ ...agents, tasks, automation, events: deploy.events }) };
 }

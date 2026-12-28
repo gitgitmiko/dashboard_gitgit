@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, CircleCheck } from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowUpRight, CircleCheck, Plus, Trash2 } from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { toast } from "sonner";
 import { ErrorNote, RefreshButton } from "@/components/common";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/api";
+import { api, postJson } from "@/lib/api";
+import { useAsk } from "@/lib/dialogs";
 import { fmtShort } from "@/lib/format";
 
 type Agent = { name: string; repo: string; status: string; link: string | null; since: number | null };
@@ -15,6 +17,7 @@ type Status = {
   noi: Agent | null;
   workers: Agent[];
   tasks: { running: string[]; waiting: string[]; done: string[] };
+  ideas: string[];
   repos: { name: string; branch: string; dirty: number; ahead: number }[];
   inbox: Item[];
 };
@@ -105,6 +108,64 @@ function TaskList({ tasks }: { tasks: string[] }) {
   );
 }
 
+function Ideas({ ideas, reload }: { ideas: string[]; reload: () => Promise<unknown> }) {
+  const ask = useAsk();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function send(path: string, body: unknown, done: string) {
+    setBusy(true);
+    try {
+      await postJson(path, body);
+      toast.success(done);
+      await reload();
+      return true;
+    } catch (e) {
+      toast.error((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    if (await send("/api/noi/ideas", { text }, "Ide disimpan")) setText("");
+  }
+
+  async function remove(idea: string) {
+    if (await ask({ title: "Hapus ide ini?", description: idea, confirmLabel: "Hapus", destructive: true })) await send("/api/noi/ideas/delete", { idea }, "Ide dihapus");
+  }
+
+  return (
+    <Section title="Titip ide" count={ideas.length}>
+      <form onSubmit={add} className="flex flex-col gap-2">
+        <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} rows={2} className="w-full rounded-lg border bg-transparent px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:text-sm" aria-label="Ide baru" placeholder="Tulis ide singkat, misalnya: Valoid, tambah mode gelap" />
+        <div className="flex items-center gap-3">
+          <p className="flex-1 text-xs text-muted-foreground">Hanya disimpan. Untuk mengerjakannya, bilang ke Noi: "lihat ide".</p>
+          <Button size="sm" type="submit" disabled={busy || !text.trim()}>
+            <Plus /> Simpan
+          </Button>
+        </div>
+      </form>
+      {ideas.length > 0 && (
+        <Card className="py-0">
+          <ul className="divide-y">
+            {ideas.map((idea, i) => (
+              <li key={i} className="flex items-start gap-3 px-4 py-3 text-sm">
+                <span className="min-w-0 flex-1 break-words">{idea}</span>
+                <Button size="icon" variant="ghost" className="size-8 shrink-0" aria-label={`Hapus ide: ${idea}`} disabled={busy} onClick={() => remove(idea)}>
+                  <Trash2 />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </Section>
+  );
+}
+
 export function Noi({ active }: { active: boolean }) {
   const { data, error, isFetching, refetch } = useQuery({
     queryKey: ["noi"],
@@ -135,6 +196,8 @@ export function Noi({ active }: { active: boolean }) {
               </p>
             )}
           </Section>
+
+          <Ideas ideas={data.ideas} reload={refetch} />
 
           {data.noi && (
             <Section title="Agen">
