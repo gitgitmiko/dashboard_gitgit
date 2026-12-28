@@ -1,5 +1,5 @@
 // Tab "Noi": apa yang butuh keputusan pengguna sekarang. Izin worker tetap dijawab di aplikasi Claude;
-// yang ditulis dari sini hanya ide.md, dan peringatan WhatsApp kalau izin terlalu lama menunggu.
+// yang ditulis dari sini hanya ide.md, dan peringatan kalau izin terlalu lama menunggu.
 import { execFile } from "node:child_process";
 import { appendFile, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -157,8 +157,8 @@ export function dueAlerts(seen, agents, now = Date.now()) {
   });
 }
 
-/** Kirim WhatsApp kalau izin terlalu lama menunggu. Mati selama NOI_WA_TARGET tidak diisi. */
-export function startAlerts(target = process.env.NOI_WA_TARGET) {
+/** Kirim pesan (Telegram atau WhatsApp lewat Hermes) kalau izin terlalu lama menunggu. Mati selama NOI_ALERT_TARGET tidak diisi. */
+export function startAlerts(target = process.env.NOI_ALERT_TARGET) {
   if (!target) return;
   const seen = new Map();
   setInterval(async () => {
