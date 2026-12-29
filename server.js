@@ -20,6 +20,7 @@ import * as hermesChat from "./hermes-chat.js";
 import { dbDatabases, dbOverview, dbQueries, dbRows, dbTables } from "./db-monitor.js";
 import { automationStatus } from "./cron.js";
 import { deployStatus, runDeploy } from "./deploy.js";
+import { usbDiskStatus } from "./disk-usb.js";
 import { serviceAction, serviceLogs, servicesStatus } from "./services.js";
 import { IDEAS, whatifPerformance } from "./ideas.js";
 import { clearReelsCache, facebookReels, fbGroupCaption, fbGroups, fbGroupsChange } from "./facebook.js";
@@ -1690,6 +1691,16 @@ async function handleRequest(req, res) {
     if (!requireAuth(req, res)) return;
     try {
       sendJson(res, 200, { ok: true, ...(await collectStats()) });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, message: err.message });
+    }
+    return;
+  }
+
+  if (path === `${base}/api/disk-usb` && req.method === "GET") {
+    if (!requireAuth(req, res)) return;
+    try {
+      sendJson(res, 200, { ok: true, disks: await usbDiskStatus() });
     } catch (err) {
       sendJson(res, 500, { ok: false, message: err.message });
     }

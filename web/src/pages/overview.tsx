@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
 import { useAsk } from "@/lib/dialogs";
-import { fmtBytes, fmtDuration, level } from "@/lib/format";
+import { fmtBytes, fmtClock, fmtDuration, fmtSpan, level } from "@/lib/format";
 import { useStats } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +40,14 @@ type Addresses = {
   listeners: { address: string; port: number; process: string; info: string; scope: string }[];
   docker: { name: string; image: string; network: string; ip: string }[];
   lan: { ip: string; dev: string; mac: string; state: string; info: string }[];
+};
+
+type UsbDisk = {
+  mount: string;
+  mounted: boolean;
+  /** null = log kernel tidak bisa dibaca */
+  count: number | null;
+  events: { start: string; end: string | null }[];
 };
 
 const toneText = { ok: "text-primary", warm: "text-warning", hot: "text-destructive" };
@@ -446,9 +454,42 @@ function SwapButton() {
   );
 }
 
+/** Jam saja untuk hari ini; dengan tanggal bila putusnya sebelum tengah malam. */
+function clockToday(iso: string) {
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("id-ID") : fmtClock(iso);
+}
+
+function UsbOutages({ disk }: { disk: UsbDisk }) {
+  if (disk.count === null) return <p className="text-xs text-warning">Riwayat putus USB hari ini tidak bisa dibaca</p>;
+  const down = disk.events.some((e) => !e.end);
+  return (
+    <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2">
+        <span>{disk.count ? `USB putus ${disk.count} kali hari ini` : disk.events.length ? "USB putus sebelum tengah malam" : "Hari ini tidak ada putus USB"}</span>
+        {down ? <Badge variant="destructive">Masih terputus</Badge> : !disk.mounted && <Badge variant="warning">Tidak terpasang</Badge>}
+      </div>
+      {!!disk.events.length && (
+        <ul className="tabular divide-y rounded-lg border bg-background/40 px-3">
+          {[...disk.events].reverse().map((e) => (
+            <li key={e.start} className="flex flex-wrap justify-between gap-x-3 py-1.5">
+              <span>
+                Putus {clockToday(e.start)} · {e.end ? `terpasang ${clockToday(e.end)}` : <span className="font-medium text-destructive">masih terputus</span>}
+              </span>
+              <span className="font-medium text-foreground">{fmtSpan(e.start, e.end ?? new Date().toISOString())}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function Overview() {
   const { data: s, error } = useStats();
   const free = useQuery({ queryKey: ["free-usage"], queryFn: () => api<FreeUsage>("/api/free-usage"), refetchInterval: 30000 });
+  const usb = useQuery({ queryKey: ["disk-usb"], queryFn: () => api<{ disks: UsbDisk[] }>("/api/disk-usb"), refetchInterval: 30000 });
+  const usbOf = (mount: string) => usb.data?.disks.find((u) => u.mount === mount);
   const [freeOpen, setFreeOpen] = useState(false);
   const [showVeth, setShowVeth] = useState(false);
   const vethCount = s?.network.filter((n) => n.name.startsWith("veth")).length ?? 0;
@@ -544,8 +585,20 @@ export function Overview() {
                 </div>
                 <Progress value={d.percent} />
                 <p className="text-xs text-muted-foreground">{fmtBytes(d.avail)} kosong</p>
+                {usbOf(d.mount) && <UsbOutages disk={usbOf(d.mount)!} />}
               </div>
             ))}
+            {/* Disk yang sedang putus bisa hilang dari df, tapi tetap harus terlihat. */}
+            {s &&
+              usb.data?.disks
+                .filter((u) => !s.disks.some((d) => d.mount === u.mount))
+                .map((u) => (
+                  <div key={u.mount} className="flex flex-col gap-1.5">
+                    <span className="truncate font-mono text-xs font-medium">{u.mount}</span>
+                    <UsbOutages disk={u} />
+                  </div>
+                ))}
+            {usb.error && <p className="text-xs text-warning">Riwayat putus disk USB tidak bisa dibaca: {usb.error.message}</p>}
           </CardContent>
         </Card>
 
