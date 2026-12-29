@@ -37,6 +37,7 @@ after(() => server.kill());
 
 test("request rusak ditolak tanpa mematikan server", async () => {
   assert.equal((await call("/agen/api/session", { headers: { cookie: "dg_session=%" } })).statusCode, 401);
+  assert.equal((await call("/agen/api/disk-usb")).statusCode, 401);
   assert.equal((await call("//")).statusCode, 400);
   assert.equal((await call("/agen/login", { method: "POST", body: "x".repeat(10_000) }).catch(() => ({ statusCode: 413 }))).statusCode, 413);
   assert.equal(server.exitCode, null);
